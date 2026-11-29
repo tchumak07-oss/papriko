@@ -474,7 +474,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.148 · 29.11.2026 14:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.150 · 29.11.2026 15:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2005,6 +2005,7 @@
         <div><label>Період</label><select id="chPeriod" onchange="renderChartsReport()">
           <option value="d7">Останні 7 днів</option><option value="d14">Останні 14 днів</option><option value="d30" selected>Останні 30 днів</option><option value="d90">Останні 90 днів</option><option value="d180">Останні 180 днів</option><option value="month">Цей місяць</option><option value="prevmonth">Минулий місяць</option><option value="year">Цей рік</option><option value="all">Весь час</option><option value="today">Сьогодні</option><option value="yesterday">Учора</option><option value="custom">Свої дати…</option><option value="report">Як у звіті вгорі</option></select></div>
         <div id="chCustom" style="display:none;gap:6px;align-items:flex-end;"><div><label>З</label><input type="date" id="chFrom" onchange="renderChartsReport()" style="width:auto;"></div><div><label>По</label><input type="date" id="chTo" onchange="renderChartsReport()" style="width:auto;"></div></div>
+        <div><label>Рахувати за датою</label><select id="chDateMode" onchange="renderChartsReport()"><option value="order">Замовлення</option><option value="pickup">Отримання на пошті (день оплати)</option><option value="pay">Позначки «оплачено»</option></select></div>
         <div><label>Замовлення</label><select id="chStatus" onchange="renderChartsReport()"><option value="live">Усі (без скасованих і повернених)</option><option value="paid">Лише оплачені</option><option value="withcancel">Усі, разом зі скасованими</option></select></div>
         <div><label>Джерело</label><select id="chSource" onchange="renderChartsReport()"><option value="">Усі</option><option value="site">🌐 З сайту</option><option value="manual">✍ Вручну</option></select></div>
         <div><label>Доставка</label><select id="chCarrier" onchange="renderChartsReport()"><option value="">Усі</option><option value="Нова Пошта">Нова Пошта</option><option value="Укрпошта">Укрпошта</option></select></div>
@@ -2782,7 +2783,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86148; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86150; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -2790,6 +2791,7 @@ function scheduleSave(){
   if(sessionLocked) return; // цю вкладку витіснено іншою активною — не пишемо в базу
   if(!fbConnected || !fbDocRef) return;
   try{ stampShippedDates(); }catch(e){}
+  try{ stampPaidDates(); }catch(e){}
   clearTimeout(fbSaveTimer);
   fbSaveTimer = setTimeout(() => {
     fbSaveTimer = null;
@@ -2821,7 +2823,7 @@ function scheduleSave(){
               try{ actAdd('синхр.', ro.id, ro.customer || '', '⚠ Підтягнуто з сервера: замовлення було відсутнє тут, але лишалось у базі (його зберіг інший пристрій/вкладка, ймовірно стара версія)'); }catch(e){}
               orders.push(ro); return; // замовлення, з'явилось деінде — просто додаємо
             }
-            ['ttnNumber','ttnRef','ukrTtnNumber','ukrShipmentUuid','npStatusText','npStatusCode','npReturned','status','atBranchSince','delivered','deliveredDate','packed','packedAt','packedTs','packedBy','packPhotoId','packPhotoN','packNoPhoto','packPhotoPurged','labelPrinted','labelPrintedAt','labelPrintedBy','returnDone','returnKeep','shipped','shippedBy','shippedMarkAt','packerSent','packerSentAt','shippedDate','shipConfirmed']
+            ['ttnNumber','ttnRef','ukrTtnNumber','ukrShipmentUuid','npStatusText','npStatusCode','npReturned','status','atBranchSince','delivered','deliveredDate','packed','packedAt','packedTs','packedBy','packPhotoId','packPhotoN','packNoPhoto','packPhotoPurged','labelPrinted','labelPrintedAt','labelPrintedBy','returnDone','returnKeep','shipped','shippedBy','shippedMarkAt','packerSent','packerSentAt','shippedDate','paidDate','paidDateGuess','shipConfirmed']
               .forEach(f => { if(ro[f] && !lo[f]) lo[f] = ro[f]; });
           });
           resolveDuplicateOrderIds();
@@ -8333,7 +8335,7 @@ function duplicateOrder(sourceId){
   copy.sendToTelegram = true;
   copy.errLog = [];
   copy.sendSms = false;
-  ['ukrRecipientUuid','ukrStatusText','deliveredDate','atBranchSince','branchReminderSentDate','packedTs','packedBy','shippedBy','shippedMarkAt','packerSent','packerSentAt','shippedDate','labelPrintedAt','labelPrintedBy','codPaymentDate','codReceivedAmount','deliveryCost'].forEach(f => { if(f in copy) copy[f] = ''; });
+  ['ukrRecipientUuid','ukrStatusText','deliveredDate','atBranchSince','branchReminderSentDate','packedTs','packedBy','shippedBy','shippedMarkAt','packerSent','packerSentAt','shippedDate','paidDate','paidDateGuess','labelPrintedAt','labelPrintedBy','codPaymentDate','codReceivedAmount','deliveryCost'].forEach(f => { if(f in copy) copy[f] = ''; });
   copy.shipConfirmed = false; copy.labelPrinted = false; copy.npReturned = false; copy.keepActive = false;
   delete copy.cbReceipt; delete copy.pkText; delete copy.pkShipped; delete copy.pkDelivered; delete copy.pkReturned; delete copy.pkAt;
   orders.push(copy);
@@ -8465,6 +8467,17 @@ function stampShippedDates(){
     else o.shippedDate = todayStr();
   });
   appSettings.shipStampInit = true;
+}
+// дата оплати: для вже оплачених до цього оновлення — приблизно (дата отримання клієнтом або дата замовлення), надалі — день, коли позначили «оплачено»
+function stampPaidDates(){
+  const baseline = !appSettings.paidStampInit;
+  orders.forEach(o => {
+    if(!o.paid){ if(o.paidDate){ o.paidDate = ''; o.paidDateGuess = false; } return; }
+    if(o.paidDate) return;
+    if(baseline){ o.paidDate = o.deliveredDate || o.date || ''; o.paidDateGuess = true; }
+    else { o.paidDate = todayStr(); o.paidDateGuess = false; }
+  });
+  appSettings.paidStampInit = true;
 }
 // повертає {orders, from, to} — відфільтровані відправки за поточними полями модалки (період + чекбокси статусів)
 function getFilteredShipments(){
@@ -14727,13 +14740,20 @@ function chPeriod(){
   else if(v === 'all'){ from = ''; to = ''; }
   return {from: from || '', to: to || ''};
 }
+function chDate(o){
+  const m = document.getElementById('chDateMode').value;
+  if(m === 'pickup') return (o.paid && o.deliveredDate) ? String(o.deliveredDate).slice(0, 10) : '';
+  if(m === 'pay') return o.paid ? (o.paidDate || o.date || '') : '';
+  return o.date || '';
+}
 function chFilterList(per){
   const g = id => document.getElementById(id).value;
   const st = g('chStatus'), src = g('chSource'), car = g('chCarrier'), prod = g('chProd');
   return orders.filter(o => {
-    if(!o.date) return false;
-    if(per.from && o.date < per.from) return false;
-    if(per.to && o.date > per.to) return false;
+    const od = chDate(o);
+    if(!od) return false;
+    if(per.from && od < per.from) return false;
+    if(per.to && od > per.to) return false;
     const cancelled = o.status === 'Скасовано' || o.status === 'Повернено';
     if(st !== 'withcancel' && cancelled) return false;
     if(st === 'paid' && !o.paid) return false;
@@ -14765,12 +14785,12 @@ function chCompute(list, metric, dim, gran, prodFilter){
   } else {
     list.forEach(o => {
       let key, label;
-      if(dim === 'time'){ key = chDateKey(o.date, gran); label = key; }
+      if(dim === 'time'){ key = chDateKey(chDate(o), gran); label = key; }
       else if(dim === 'source'){ key = o.fromSite ? '🌐 З сайту' : '✍ Вручну / інше'; label = key; }
       else if(dim === 'carrier'){ key = o.deliveryMethod || 'Не вказано'; label = key; }
       else if(dim === 'pay'){ key = o.paid ? 'Оплачено наперед' : (Number(o.codAmount) > 0 ? 'Накладений платіж' : 'Не оплачено'); label = key; }
       else if(dim === 'city'){ key = (o.city || o.ukrCity || 'Не вказано').trim(); label = key; }
-      else if(dim === 'weekday'){ const d = new Date((o.date || '').slice(0, 10) + 'T00:00:00'); if(isNaN(d)) return; key = (d.getDay() + 6) % 7; label = CH_WD[key]; }
+      else if(dim === 'weekday'){ const d = new Date((chDate(o) || '').slice(0, 10) + 'T00:00:00'); if(isNaN(d)) return; key = (d.getDay() + 6) % 7; label = CH_WD[key]; }
       if(!key && key !== 0) return;
       const [num, den] = orderVal(o); add(key, label, num, den);
     });
@@ -14873,7 +14893,7 @@ function chColors(){
   const cs = getComputedStyle(document.documentElement), g = (n, d) => (cs.getPropertyValue(n) || '').trim() || d;
   return {bar: g('--saffron', '#e8a93a'), text: g('--text', '#f1e7da'), muted: g('--text-muted', '#a8998a'), grid: g('--border', '#3a2e24'), bg: g('--surface', '#251d16')};
 }
-const CH_FIELDS = ['chMetric', 'chDim', 'chGran', 'chType', 'chPeriod', 'chFrom', 'chTo', 'chStatus', 'chSource', 'chCarrier', 'chProd', 'chTop', 'chSort'];
+const CH_FIELDS = ['chDateMode', 'chMetric', 'chDim', 'chGran', 'chType', 'chPeriod', 'chFrom', 'chTo', 'chStatus', 'chSource', 'chCarrier', 'chProd', 'chTop', 'chSort'];
 const CH_CHECKS = ['chCompare', 'chVals', 'chAvg', 'chFill'];
 function chSave(){
   try{ const o = {}; CH_FIELDS.forEach(id => { o[id] = document.getElementById(id).value; }); CH_CHECKS.forEach(id => { o[id] = document.getElementById(id).checked; }); localStorage.setItem('chSettings', JSON.stringify(o)); }catch(e){}
@@ -14911,7 +14931,7 @@ function renderChartsReport(){
   if(tsel.dataset.mode !== (isTW ? 'tw' : 'br')){ const cur = tsel.value; tsel.dataset.mode = isTW ? 'tw' : 'br'; tsel.innerHTML = want.map(w => `<option value="${w[0]}">${w[1]}</option>`).join(''); if(want.some(w => w[0] === cur)) tsel.value = cur; }
   const list = chFilterList(per0);
   let per = per0;
-  if(!per.from || !per.to){ const ds = list.map(o => o.date).sort(); if(!per.from && ds.length) per = Object.assign({}, per, {from: ds[0]}); if(!per.to) per = Object.assign({}, per, {to: ds.length ? ds[ds.length - 1] : todayStr()}); }
+  if(!per.from || !per.to){ const ds = list.map(o => chDate(o)).sort(); if(!per.from && ds.length) per = Object.assign({}, per, {from: ds[0]}); if(!per.to) per = Object.assign({}, per, {to: ds.length ? ds[ds.length - 1] : todayStr()}); }
   let note = '';
   if(isTime && gran === 'day' && per.from && daysBetween(per.from, per.to) > 120){ gran = 'week'; note = 'період довгий — дані згруповано за тижнями'; }
   const topN = Number(g('chTop')) || 0, sortBy = g('chSort'), fill = chk('chFill');
@@ -14932,7 +14952,7 @@ function renderChartsReport(){
   const svg = chSvg(rows, prevRows, {metric, dim, type, colors: chColors(), showVals: chk('chVals'), showAvg: chk('chAvg') && isTW});
   const sum = rows.reduce((a, r) => a + r.v, 0), nice = d => d ? d.split('-').reverse().join('.') : '…';
   box.innerHTML = (svg || '<div class="hint" style="padding:12px;">Немає даних за обраний період і фільтри.</div>')
-    + `<div class="hint" style="margin-top:6px;"><b>${escapeAttr(CH_METRICS[metric].label)}</b> · ${escapeAttr(CH_DIMS[dim])} · ${nice(per.from)} — ${nice(per.to)} · замовлень: ${list.length}${metric !== 'avg' && rows.length ? ' · разом: ' + (CH_METRICS[metric].money ? fmt(sum) : Math.round(sum)) : ''}${note ? ' · ' + note : ''}</div>`;
+    + `<div class="hint" style="margin-top:6px;"><b>${escapeAttr(CH_METRICS[metric].label)}</b> · ${escapeAttr(CH_DIMS[dim])} · ${nice(per.from)} — ${nice(per.to)} · замовлень: ${list.length}${metric !== 'avg' && rows.length ? ' · разом: ' + (CH_METRICS[metric].money ? fmt(sum) : Math.round(sum)) : ''}${note ? ' · ' + note : ''}${(g('chDateMode') === 'pickup' ? (() => { const miss = orders.filter(o => o.paid && !o.deliveredDate && isLiveOrder(o)).length; return miss ? '<br>ℹ️ День оплати = день, коли клієнт забрав посилку. Оплачених, але ще не отриманих замовлень (без дати отримання): ' + miss + ' — на діаграмі їх немає.' : ''; })() : '')}${(g('chDateMode') === 'pay' && list.some(o => o.paidDateGuess)) ? '<br>⚠️ За датою оплати: для замовлень, оплачених до цього оновлення, дату оплати невідомо — взято дату отримання клієнтом або дату замовлення. Нові оплати фіксуються точно.' : ''}</div>`;
   window._chRows = rows; window._chPrev = prevRows;
   chSave();
 }
@@ -16239,6 +16259,7 @@ function monoApply(pid, orderId){
   if(!confirm(`Позначити замовлення №${o.id} ${o.customer || ''} оплаченим?${diff}\n\nНадходження: ${fmt(p.amount)} грн, ${new Date(p.time*1000).toLocaleString('uk-UA')}\nВід: ${p.counter || p.desc || '—'}${p.comment ? '\nКоментар: ' + p.comment : ''}`)) return;
   o.monoPaymentId = p.id; p.done = true;
   toggleOrderPaid(orderId, true);
+  try{ if(p.time){ const pd = new Date(p.time * 1000); o.paidDate = pd.getFullYear() + '-' + String(pd.getMonth() + 1).padStart(2, '0') + '-' + String(pd.getDate()).padStart(2, '0'); o.paidDateGuess = false; scheduleSave(); } }catch(e){}
   renderAttention();
 }
 function monoPick(pid){
