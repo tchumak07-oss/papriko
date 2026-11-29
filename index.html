@@ -473,7 +473,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.152 · 29.11.2026 17:55</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.153 · 29.11.2026 18:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2782,7 +2782,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86152; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86153; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -4515,6 +4515,22 @@ function addKit(){
   renderChart();
   scheduleSave();
 }
+function duplicateKit(id){
+  const k = kitById(id); if(!k) return;
+  const c = JSON.parse(JSON.stringify(k));
+  const nid = nextKitId++;
+  c.id = nid; c.sku = nextSku(); c.name = (k.name || 'Товар') + ' (копія)';
+  delete c.catalogKey; delete c.siteArticle; delete c.siteId; delete c.archived; delete c.shipStampInit;
+  c.collapsed = false;
+  const at = kits.indexOf(k); kits.splice(at + 1, 0, c);
+  newKitPinId = nid;
+  renderKits();
+  setTimeout(() => {
+    const el = document.querySelector(`[data-kit="${nid}"]`);
+    if(el){ el.scrollIntoView({behavior:'smooth', block:'center'}); const inp = el.querySelector('input[type="text"]'); if(inp){ inp.focus(); inp.select(); } }
+  }, 50);
+  renderSummary(); renderChart(); scheduleSave();
+}
 function saveKit(id){
   const k = kitById(id);
   if(!k) return;
@@ -5225,7 +5241,7 @@ function kitsTableHtml(list){
       <td style="padding:4px 8px;text-align:right;" class="${r.profit >= 0 ? 'profit-pos' : 'profit-neg'}">${r.profit >= 0 ? '' : '−'}${fmt1(Math.abs(r.profit))}</td>
       <td style="padding:4px 8px;text-align:right;" class="${r.margin >= 0 ? 'profit-pos' : 'profit-neg'}">${fmt1(r.margin)}%</td>
       <td style="padding:4px 8px;text-align:right;">${r.qty || ''}</td>
-      <td style="padding:4px 8px;white-space:nowrap;"><button class="btn btn-sm" onclick="editKit(${r.k.id})">Редагувати</button> <button class="btn-ghost" onclick="removeKit(${r.k.id})" aria-label="Видалити набір">×</button></td>
+      <td style="padding:4px 8px;white-space:nowrap;"><button class="btn btn-sm" onclick="editKit(${r.k.id})">Редагувати</button> <button class="btn btn-sm" title="Створити таку саму позицію" onclick="duplicateKit(${r.k.id})">⧉ Копія</button> <button class="btn-ghost" onclick="removeKit(${r.k.id})" aria-label="Видалити набір">×</button></td>
     </tr>`).join('')}
   </table></div>`;
 }
@@ -5243,6 +5259,7 @@ function kitCollapsedHtml(k){
         <div class="kit-stats" id="kit-stats-${k.id}"></div>
         <div class="kit-collapsed-actions">
           <button class="btn btn-sm" onclick="editKit(${k.id})">Редагувати</button>
+          <button class="btn btn-sm" title="Створити таку саму позицію" onclick="duplicateKit(${k.id})">⧉ Копія</button>
           <button class="btn-ghost" onclick="removeKit(${k.id})" aria-label="Видалити набір">×</button>
         </div>
       </div>
