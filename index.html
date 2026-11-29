@@ -474,7 +474,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.147 · 29.11.2026 06:10</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.148 · 29.11.2026 14:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2782,7 +2782,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86147; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86148; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -14846,7 +14846,12 @@ function chSvg(rows, prev, o){
     if(prev) s += drawSeries(prev, C.muted, true, .85);
     s += drawSeries(rows, C.bar, false, 1);
     if(avgLine != null){ const y = Y(avgLine); s += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="${C.text}" stroke-width="1.2" stroke-dasharray="3 4" opacity=".6"/><text x="${W - R - 4}" y="${y - 5}" text-anchor="end" font-size="11" fill="${C.text}" opacity=".85">середнє ${esc(f(avgLine))}</text>`; }
-    if(o.showVals && n <= 16 && !prev) rows.forEach((r, i) => { if(r.v > 0) s += `<text x="${X(i).toFixed(1)}" y="${(Y(r.v) - 6).toFixed(1)}" text-anchor="middle" font-size="11" fill="${C.text}">${esc(f(r.v))}</text>`; });
+    if(o.showVals){
+      const compact = step < 40, fs = step < 24 ? 9 : (step < 34 ? 10 : 11), rot = step < 22;
+      const lab = v => (compact && M.money && v >= 1000) ? (Math.round(v / 100) / 10).toString().replace('.', ',') + 'к' : f(v);
+      const dx = prev && type === 'bar' ? -(Math.max(2, Math.min(52, step * 0.42)) / 2 + 1) : 0;
+      rows.forEach((r, i) => { if(r.v > 0){ const x = (X(i) + dx).toFixed(1), y = (Y(r.v) - 5).toFixed(1); s += rot ? `<text transform="translate(${x},${y}) rotate(-90)" font-size="${fs}" fill="${C.text}">${esc(lab(r.v))}</text>` : `<text x="${x}" y="${y}" text-anchor="middle" font-size="${fs}" fill="${C.text}">${esc(lab(r.v))}</text>`; } });
+    }
     rows.forEach((r, i) => { if(i % every === 0){ const x = X(i).toFixed(1), y = T + ph + 16; s += n > 12 ? `<text transform="translate(${x},${y}) rotate(-40)" text-anchor="end" font-size="11" fill="${C.muted}">${esc(r.label)}</text>` : `<text x="${x}" y="${y}" text-anchor="middle" font-size="11" fill="${C.muted}">${esc(r.label)}</text>`; } });
     if(prev) s += `<rect x="${L}" y="2" width="12" height="8" rx="2" fill="${C.bar}"/><text x="${L + 17}" y="10" font-size="11" fill="${C.text}">поточний період</text><rect x="${L + 120}" y="2" width="12" height="8" rx="2" fill="${C.muted}"/><text x="${L + 137}" y="10" font-size="11" fill="${C.text}">попередній (така ж тривалість)</text>`;
     return s + '</svg>';
