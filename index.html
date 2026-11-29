@@ -474,7 +474,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.146 · 28.11.2026 21:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.147 · 29.11.2026 06:10</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -1987,17 +1987,36 @@
 
   <div class="section-title">
     <span id="rb-charts-title" style="cursor:pointer;" onclick="toggleReportBlock('rb-charts');renderChartsReport()">▾ 📊 Діаграми</span>
-    <span class="btns"><button class="btn btn-sm" onclick="chDownloadPng()">⬇ PNG</button><button class="btn btn-sm" onclick="chExportExcel()">⬇ Excel</button></span>
+    <span class="btns"><button class="btn btn-sm" onclick="chReset()" title="Скинути налаштування діаграми">↺ Скинути</button><button class="btn btn-sm" onclick="chDownloadPng()">⬇ PNG</button><button class="btn btn-sm" onclick="chExportExcel()">⬇ Excel</button></span>
   </div>
   <div id="rb-charts">
-    <div class="fb-row" style="margin:0 0 12px;align-items:flex-end;flex-wrap:wrap;gap:10px;">
-      <div><label>Показник</label><select id="chMetric" onchange="renderChartsReport()">
-        <option value="rev">Виручка (оплачені)</option><option value="sum">Сума всіх замовлень</option><option value="profit">Валовий прибуток</option><option value="cnt">Кількість замовлень</option><option value="qty">Продано штук</option><option value="avg">Середній чек</option></select></div>
-      <div><label>Розріз</label><select id="chDim" onchange="renderChartsReport()">
-        <option value="time">Динаміка в часі</option><option value="product">За товарами / наборами (топ)</option><option value="source">За джерелом (сайт / вручну)</option><option value="carrier">За доставкою (НП / Укрпошта)</option><option value="pay">За оплатою (наперед / накладений)</option><option value="city">За містами (топ)</option><option value="weekday">За днями тижня</option></select></div>
-      <div id="chGranWrap"><label>Групувати</label><select id="chGran" onchange="renderChartsReport()"><option value="day">По днях</option><option value="week">По тижнях</option><option value="month">По місяцях</option></select></div>
-      <div id="chTypeWrap"><label>Вигляд</label><select id="chType" onchange="renderChartsReport()"><option value="bar">Стовпці</option><option value="line">Лінія</option></select></div>
-    </div>
+    <div class="catalog-panel" style="margin-bottom:1rem;"><div style="padding:12px 16px;display:flex;flex-direction:column;gap:10px;">
+      <div class="fb-row" style="align-items:flex-end;flex-wrap:wrap;gap:10px;margin:0;">
+        <div><label>Показник</label><select id="chMetric" onchange="renderChartsReport()">
+          <option value="rev">Виручка (оплачені)</option><option value="sum">Сума замовлень</option><option value="profit">Валовий прибуток</option><option value="cnt">Кількість замовлень</option><option value="qty">Продано штук</option><option value="avg">Середній чек</option></select></div>
+        <div><label>Розріз</label><select id="chDim" onchange="renderChartsReport()">
+          <option value="time">Динаміка в часі</option><option value="product">За товарами / наборами</option><option value="source">За джерелом (сайт / вручну)</option><option value="carrier">За доставкою (НП / Укрпошта)</option><option value="pay">За оплатою</option><option value="city">За містами</option><option value="weekday">За днями тижня</option></select></div>
+        <div id="chGranWrap"><label>Групувати</label><select id="chGran" onchange="renderChartsReport()"><option value="day">По днях</option><option value="week">По тижнях</option><option value="month">По місяцях</option></select></div>
+        <div><label>Вигляд</label><select id="chType" onchange="renderChartsReport()"><option value="bar">Стовпці</option><option value="line">Лінія</option><option value="area">Лінія із заливкою</option></select></div>
+        <div id="chTopWrap"><label>Показати</label><select id="chTop" onchange="renderChartsReport()"><option value="5">Топ 5</option><option value="10">Топ 10</option><option value="12" selected>Топ 12</option><option value="20">Топ 20</option><option value="0">Усі</option></select></div>
+        <div id="chSortWrap"><label>Сортувати</label><select id="chSort" onchange="renderChartsReport()"><option value="value">За значенням</option><option value="name">За назвою</option></select></div>
+      </div>
+      <div class="fb-row" style="align-items:flex-end;flex-wrap:wrap;gap:10px;margin:0;">
+        <div><label>Період</label><select id="chPeriod" onchange="renderChartsReport()">
+          <option value="d7">Останні 7 днів</option><option value="d14">Останні 14 днів</option><option value="d30" selected>Останні 30 днів</option><option value="d90">Останні 90 днів</option><option value="d180">Останні 180 днів</option><option value="month">Цей місяць</option><option value="prevmonth">Минулий місяць</option><option value="year">Цей рік</option><option value="all">Весь час</option><option value="today">Сьогодні</option><option value="yesterday">Учора</option><option value="custom">Свої дати…</option><option value="report">Як у звіті вгорі</option></select></div>
+        <div id="chCustom" style="display:none;gap:6px;align-items:flex-end;"><div><label>З</label><input type="date" id="chFrom" onchange="renderChartsReport()" style="width:auto;"></div><div><label>По</label><input type="date" id="chTo" onchange="renderChartsReport()" style="width:auto;"></div></div>
+        <div><label>Замовлення</label><select id="chStatus" onchange="renderChartsReport()"><option value="live">Усі (без скасованих і повернених)</option><option value="paid">Лише оплачені</option><option value="withcancel">Усі, разом зі скасованими</option></select></div>
+        <div><label>Джерело</label><select id="chSource" onchange="renderChartsReport()"><option value="">Усі</option><option value="site">🌐 З сайту</option><option value="manual">✍ Вручну</option></select></div>
+        <div><label>Доставка</label><select id="chCarrier" onchange="renderChartsReport()"><option value="">Усі</option><option value="Нова Пошта">Нова Пошта</option><option value="Укрпошта">Укрпошта</option></select></div>
+        <div><label>Товар / набір</label><select id="chProd" onchange="renderChartsReport()" style="max-width:220px;"><option value="">Усі товари</option></select></div>
+      </div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:13px;">
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="chCompare" onchange="renderChartsReport()" style="width:auto;accent-color:var(--saffron);"> Порівняти з попереднім періодом</label>
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="chVals" checked onchange="renderChartsReport()" style="width:auto;accent-color:var(--saffron);"> Підписи значень</label>
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="chAvg" onchange="renderChartsReport()" style="width:auto;accent-color:var(--saffron);"> Лінія середнього</label>
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" id="chFill" checked onchange="renderChartsReport()" style="width:auto;accent-color:var(--saffron);"> Показувати дні без продажів</label>
+      </div>
+    </div></div>
     <div id="chartsOut" style="margin-bottom:2rem;overflow-x:auto;"></div>
   </div>
 
@@ -2763,7 +2782,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86146; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86147; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -14659,69 +14678,88 @@ function orderCostOf(o){
   return (o.items || []).reduce((s, it) => s + kitUnitCost(it.kitId, new Set()) * (it.qty || 0), 0);
 }
 
-/* ---------- Діаграми у звітах ---------- */
+/* ---------- Діаграми у звітах (v2) ---------- */
 const CH_METRICS = {
-  rev:   {label: 'Виручка (оплачені), грн', money: true},
-  sum:   {label: 'Сума всіх замовлень, грн', money: true},
-  profit:{label: 'Валовий прибуток (оплачені), грн', money: true},
-  cnt:   {label: 'Кількість замовлень', money: false},
-  qty:   {label: 'Продано штук', money: false},
-  avg:   {label: 'Середній чек (оплачені), грн', money: true}
+  rev:   {label: 'Виручка (оплачені), грн', short: 'Виручка', money: true},
+  sum:   {label: 'Сума замовлень, грн', short: 'Сума замовлень', money: true},
+  profit:{label: 'Валовий прибуток (оплачені), грн', short: 'Прибуток', money: true},
+  cnt:   {label: 'Кількість замовлень', short: 'Замовлень', money: false},
+  qty:   {label: 'Продано штук', short: 'Штук', money: false},
+  avg:   {label: 'Середній чек (оплачені), грн', short: 'Середній чек', money: true}
 };
 const CH_DIMS = {
   time:   'Динаміка в часі',
-  product:'За товарами / наборами (топ)',
+  product:'За товарами / наборами',
   source: 'За джерелом (сайт / вручну)',
   carrier:'За доставкою (НП / Укрпошта)',
   pay:    'За оплатою (наперед / накладений)',
-  city:   'За містами (топ)',
+  city:   'За містами',
   weekday:'За днями тижня'
 };
 const CH_WD = ['Понеділок', 'Вівторок', 'Середа', 'Четвер', "П'ятниця", 'Субота', 'Неділя'];
+const CH_PALETTE = ['#e8a93a', '#2dd4bf', '#e0604a', '#6aa6ff', '#b58cf0', '#6fae6a', '#f08cb4', '#c9b458', '#8aa0a8', '#d98b5f', '#5fb3b3', '#a3a3a3'];
+function chZ(n){ return String(n).padStart(2, '0'); }
+function chIso(d){ return d.getFullYear() + '-' + chZ(d.getMonth() + 1) + '-' + chZ(d.getDate()); }
+function chAdd(iso, n){ const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return chIso(d); }
+function chNice(max){ if(max <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(max))), f = max / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
 function chDateKey(dStr, gran){
   const d = new Date((dStr || '').slice(0, 10) + 'T00:00:00'); if(isNaN(d)) return '';
-  const z = n => String(n).padStart(2, '0');
-  if(gran === 'month') return d.getFullYear() + '-' + z(d.getMonth() + 1);
+  if(gran === 'month') return d.getFullYear() + '-' + chZ(d.getMonth() + 1);
   if(gran === 'week'){ const w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); }
-  return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+  return chIso(d);
 }
 function chNextKey(k, gran){
-  if(gran === 'month'){ const [y, m] = k.split('-').map(Number); const d = new Date(y, m, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
-  const d = new Date(k + 'T00:00:00'); d.setDate(d.getDate() + (gran === 'week' ? 7 : 1));
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  if(gran === 'month'){ const [y, m] = k.split('-').map(Number); const d = new Date(y, m, 1); return d.getFullYear() + '-' + chZ(d.getMonth() + 1); }
+  return chAdd(k, gran === 'week' ? 7 : 1);
 }
-function chKeyLabel(k, gran){
-  if(gran === 'month'){ const [y, m] = k.split('-'); return m + '.' + y; }
-  const p = k.split('-'); return p[2] + '.' + p[1];
+function chKeyLabel(k, gran){ if(gran === 'month'){ const [y, m] = k.split('-'); return m + '.' + y.slice(2); } const p = k.split('-'); return p[2] + '.' + p[1]; }
+function chPeriod(){
+  const v = document.getElementById('chPeriod').value, t = todayStr(), d = new Date();
+  let from = '', to = t;
+  if(v === 'report'){ from = document.getElementById('rep-date-from').value; to = document.getElementById('rep-date-to').value; }
+  else if(v === 'custom'){ from = document.getElementById('chFrom').value; to = document.getElementById('chTo').value; }
+  else if(v === 'today'){ from = t; }
+  else if(v === 'yesterday'){ from = to = chAdd(t, -1); }
+  else if(/^d\d+$/.test(v)){ from = chAdd(t, -(Number(v.slice(1)) - 1)); }
+  else if(v === 'month'){ from = chIso(new Date(d.getFullYear(), d.getMonth(), 1)); }
+  else if(v === 'prevmonth'){ from = chIso(new Date(d.getFullYear(), d.getMonth() - 1, 1)); to = chIso(new Date(d.getFullYear(), d.getMonth(), 0)); }
+  else if(v === 'year'){ from = d.getFullYear() + '-01-01'; }
+  else if(v === 'all'){ from = ''; to = ''; }
+  return {from: from || '', to: to || ''};
 }
-// повертає [{key,label,v}] для вибраного показника й розрізу
-function chCompute(list, metric, dim, gran){
-  const acc = new Map(); // key -> {num, den, label}
+function chFilterList(per){
+  const g = id => document.getElementById(id).value;
+  const st = g('chStatus'), src = g('chSource'), car = g('chCarrier'), prod = g('chProd');
+  return orders.filter(o => {
+    if(!o.date) return false;
+    if(per.from && o.date < per.from) return false;
+    if(per.to && o.date > per.to) return false;
+    const cancelled = o.status === 'Скасовано' || o.status === 'Повернено';
+    if(st !== 'withcancel' && cancelled) return false;
+    if(st === 'paid' && !o.paid) return false;
+    if(src === 'site' && !o.fromSite) return false;
+    if(src === 'manual' && o.fromSite) return false;
+    if(car && (o.deliveryMethod || '') !== car) return false;
+    if(prod && !(o.items || []).some(it => String(it.kitId) === prod)) return false;
+    return true;
+  });
+}
+function chCompute(list, metric, dim, gran, prodFilter){
+  const acc = new Map();
   const add = (key, label, num, den) => { const a = acc.get(key) || {num: 0, den: 0, label}; a.num += num; a.den += den; acc.set(key, a); };
   const orderVal = o => {
-    const tot = calcOrder(o).total, paid = !!o.paid;
-    const qty = (o.items || []).reduce((s, it) => s + (Number(it.qty) || 0), 0);
-    switch(metric){
-      case 'rev': return [paid ? tot : 0, 0];
-      case 'sum': return [tot, 0];
-      case 'profit': return [paid ? tot - orderCostOf(o) : 0, 0];
-      case 'cnt': return [1, 0];
-      case 'qty': return [qty, 0];
-      case 'avg': return [paid ? tot : 0, paid ? 1 : 0];
-    }
+    const tot = calcOrder(o).total, paid = !!o.paid, qty = (o.items || []).reduce((s, it) => s + (Number(it.qty) || 0), 0);
+    switch(metric){ case 'rev': return [paid ? tot : 0, 0]; case 'sum': return [tot, 0]; case 'profit': return [paid ? tot - orderCostOf(o) : 0, 0]; case 'cnt': return [1, 0]; case 'qty': return [qty, 0]; case 'avg': return [paid ? tot : 0, paid ? 1 : 0]; }
     return [0, 0];
   };
   if(dim === 'product'){
     list.forEach(o => (o.items || []).forEach(it => {
-      const k = kitById(it.kitId); const name = k ? k.name : (it.name || 'Невідомий товар');
+      if(prodFilter && String(it.kitId) !== prodFilter) return;
+      const k = kitById(it.kitId), name = k ? k.name : (it.name || 'Невідомий товар');
       const q = Number(it.qty) || 0, sum = q * (Number(it.price) || 0), cost = kitUnitCost(it.kitId, new Set()) * q, paid = !!o.paid;
       let num = 0, den = 0;
-      if(metric === 'rev') num = paid ? sum : 0;
-      else if(metric === 'sum') num = sum;
-      else if(metric === 'profit') num = paid ? sum - cost : 0;
-      else if(metric === 'cnt') num = 1;
-      else if(metric === 'qty') num = q;
-      else if(metric === 'avg'){ num = paid ? sum : 0; den = paid ? 1 : 0; }
+      if(metric === 'rev') num = paid ? sum : 0; else if(metric === 'sum') num = sum; else if(metric === 'profit') num = paid ? sum - cost : 0;
+      else if(metric === 'cnt') num = 1; else if(metric === 'qty') num = q; else if(metric === 'avg'){ num = paid ? sum : 0; den = paid ? 1 : 0; }
       add(name, name, num, den);
     }));
   } else {
@@ -14737,104 +14775,178 @@ function chCompute(list, metric, dim, gran){
       const [num, den] = orderVal(o); add(key, label, num, den);
     });
   }
-  const val = a => metric === 'avg' ? (a.den ? a.num / a.den : 0) : a.num;
-  let rows;
+  return {acc, val: a => metric === 'avg' ? (a.den ? a.num / a.den : 0) : a.num};
+}
+function chRows(res, dim, gran, per, topN, sortBy, fillRange){
+  const {acc, val} = res; let rows;
   if(dim === 'time'){
     const keys = [...acc.keys()].sort(); rows = [];
-    if(keys.length){
-      let k = keys[0], guard = 0; const last = keys[keys.length - 1];
-      while(k <= last && guard++ < 800){ const a = acc.get(k); rows.push({key: k, label: chKeyLabel(k, gran), v: a ? val(a) : 0}); k = chNextKey(k, gran); }
-    }
-  } else if(dim === 'weekday'){
-    rows = CH_WD.map((n, i) => ({key: i, label: n, v: acc.has(i) ? val(acc.get(i)) : 0}));
-  } else {
-    rows = [...acc.entries()].map(([k, a]) => ({key: k, label: a.label, v: val(a)})).sort((x, y) => y.v - x.v);
-    if(dim === 'product' || dim === 'city') rows = rows.slice(0, 12);
+    let a0 = keys[0], a1 = keys[keys.length - 1];
+    if(fillRange && per.from) a0 = chDateKey(per.from, gran);
+    if(fillRange && per.to) a1 = chDateKey(per.to, gran);
+    if(a0 && a1){ let k = a0, guard = 0; while(k <= a1 && guard++ < 1500){ const a = acc.get(k); rows.push({key: k, label: chKeyLabel(k, gran), v: a ? val(a) : 0}); k = chNextKey(k, gran); } }
+  } else if(dim === 'weekday'){ rows = CH_WD.map((n, i) => ({key: i, label: n, v: acc.has(i) ? val(acc.get(i)) : 0})); }
+  else {
+    rows = [...acc.entries()].map(([k, a]) => ({key: k, label: a.label, v: val(a)}));
+    rows.sort(sortBy === 'name' ? (x, y) => String(x.label).localeCompare(String(y.label), 'uk') : (x, y) => y.v - x.v);
+    if(topN > 0) rows = rows.slice(0, topN);
   }
   return rows;
 }
-function chNice(max){
-  if(max <= 0) return 1;
-  const p = Math.pow(10, Math.floor(Math.log10(max))), f = max / p;
-  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
-}
-function chColors(){
-  const cs = getComputedStyle(document.documentElement);
-  const g = (n, d) => (cs.getPropertyValue(n) || '').trim() || d;
-  return {bar: g('--saffron', '#e8a93a'), text: g('--text', '#f1e7da'), muted: g('--text-muted', '#a8998a'), grid: g('--border', '#3a2e24'), bg: g('--surface', '#251d16')};
-}
-function chSvg(rows, metric, dim, type){
-  const C = chColors(), M = CH_METRICS[metric];
+function chSvg(rows, prev, o){
+  const C = o.colors, M = CH_METRICS[o.metric], dim = o.dim, type = o.type;
   const f = v => M.money ? fmt(v) : String(Math.round(v * 100) / 100);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   if(!rows.length) return '';
-  const W = 900;
-  if(dim === 'time' || dim === 'weekday'){
-    const H = 360, L = 64, R = 16, T = 18, B = rows.length > 16 ? 64 : 48, pw = W - L - R, ph = H - T - B;
-    const max = chNice(Math.max(...rows.map(r => r.v), 0)), n = rows.length, step = pw / n;
-    let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;font-family:system-ui,sans-serif;"><rect width="${W}" height="${H}" fill="${C.bg}" rx="10"/>`;
-    for(let i = 0; i <= 5; i++){ const y = T + ph - ph * i / 5, v = max * i / 5; s += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="${C.grid}" stroke-width="1"/><text x="${L - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="${C.muted}">${esc(f(v))}</text>`; }
-    const every = Math.max(1, Math.ceil(n / 24));
-    const pts = rows.map((r, i) => [L + step * i + step / 2, T + ph - (max ? ph * r.v / max : 0), r]);
-    if(type === 'line'){
-      s += `<polyline fill="none" stroke="${C.bar}" stroke-width="2.5" stroke-linejoin="round" points="${pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}"/>`;
-      pts.forEach(p => { s += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${n > 40 ? 2 : 3.5}" fill="${C.bar}"><title>${esc(p[2].label)}: ${esc(f(p[2].v))}</title></circle>`; });
-    } else {
-      const bw = Math.max(2, Math.min(48, step * 0.7));
-      pts.forEach(p => { const h = T + ph - p[1]; s += `<rect x="${(p[0] - bw / 2).toFixed(1)}" y="${p[1].toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h, 0).toFixed(1)}" rx="2" fill="${C.bar}"><title>${esc(p[2].label)}: ${esc(f(p[2].v))}</title></rect>`; });
-      if(n <= 16) pts.forEach(p => { if(p[2].v > 0) s += `<text x="${p[0].toFixed(1)}" y="${(p[1] - 5).toFixed(1)}" text-anchor="middle" font-size="11" fill="${C.text}">${esc(f(p[2].v))}</text>`; });
-    }
-    pts.forEach((p, i) => { if(i % every === 0){ const x = p[0].toFixed(1), y = T + ph + 16; s += n > 12 ? `<text transform="translate(${x},${y}) rotate(-40)" text-anchor="end" font-size="11" fill="${C.muted}">${esc(p[2].label)}</text>` : `<text x="${x}" y="${y}" text-anchor="middle" font-size="11" fill="${C.muted}">${esc(p[2].label)}</text>`; } });
+  const W = 960, fam = 'font-family:system-ui,-apple-system,Segoe UI,sans-serif;';
+  const head = (H) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;${fam}"><rect width="${W}" height="${H}" fill="${C.bg}" rx="10"/>`;
+  const isTime = dim === 'time' || dim === 'weekday';
+  // --- кругова ---
+  if(!isTime && type === 'donut'){
+    const data = rows.filter(r => r.v > 0), total = data.reduce((a, r) => a + r.v, 0);
+    if(!total || o.metric === 'avg') return head(120) + `<text x="30" y="64" fill="${C.muted}" font-size="14">Кругова діаграма не підходить для цього показника — оберіть «Стовпці».</text></svg>`;
+    const H = Math.max(360, data.length * 26 + 40), cx = 230, cy = H / 2, R = 150, r0 = 88;
+    let s = head(H), a0 = -Math.PI / 2;
+    data.forEach((r, i) => {
+      const a1 = a0 + r.v / total * Math.PI * 2, big = a1 - a0 > Math.PI ? 1 : 0, col = CH_PALETTE[i % CH_PALETTE.length];
+      const p = (a, rad) => [(cx + rad * Math.cos(a)).toFixed(1), (cy + rad * Math.sin(a)).toFixed(1)];
+      const A = p(a0, R), B = p(a1 - 0.0001, R), Cc = p(a1 - 0.0001, r0), D = p(a0, r0);
+      s += data.length === 1 ? `<circle cx="${cx}" cy="${cy}" r="${(R + r0) / 2}" fill="none" stroke="${col}" stroke-width="${R - r0}"><title>${esc(r.label)}: ${esc(f(r.v))}</title></circle>`
+        : `<path d="M${A} A${R},${R} 0 ${big} 1 ${B} L${Cc} A${r0},${r0} 0 ${big} 0 ${D} Z" fill="${col}" stroke="${C.bg}" stroke-width="2"><title>${esc(r.label)}: ${esc(f(r.v))} (${Math.round(r.v / total * 100)}%)</title></path>`;
+      const ly = 28 + i * 26; const lab = r.label.length > 30 ? r.label.slice(0, 29) + '…' : r.label;
+      s += `<rect x="470" y="${ly - 11}" width="14" height="14" rx="3" fill="${col}"/><text x="492" y="${ly}" font-size="13" fill="${C.text}">${esc(lab)}</text><text x="${W - 24}" y="${ly}" text-anchor="end" font-size="13" fill="${C.muted}">${esc(f(r.v))} · ${Math.round(r.v / total * 100)}%</text>`;
+      a0 = a1;
+    });
+    s += `<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="22" font-weight="700" fill="${C.text}">${esc(f(total))}</text><text x="${cx}" y="${cy + 18}" text-anchor="middle" font-size="12" fill="${C.muted}">${esc(M.short)}</text>`;
     return s + '</svg>';
   }
-  // горизонтальні стовпці (розрізи)
-  const rh = 30, L = 250, R = 100, T = 10, H = T * 2 + rows.length * rh, pw = W - L - R;
-  const max = Math.max(...rows.map(r => r.v), 0) || 1, total = rows.reduce((a, r) => a + r.v, 0);
-  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;font-family:system-ui,sans-serif;"><rect width="${W}" height="${H}" fill="${C.bg}" rx="10"/>`;
+  // --- час / дні тижня ---
+  if(isTime){
+    const n = rows.length, H = 380, L = 68, R = 18, T = 22, B = n > 12 ? 66 : 50, pw = W - L - R, ph = H - T - B;
+    const all = rows.map(r => r.v).concat(prev ? prev.map(r => r.v) : []);
+    const max = chNice(Math.max(...all, 0)), step = pw / n;
+    let s = head(H);
+    for(let i = 0; i <= 5; i++){ const y = T + ph - ph * i / 5; s += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="${C.grid}"/><text x="${L - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="${C.muted}">${esc(f(max * i / 5))}</text>`; }
+    const X = i => L + step * i + step / 2, Y = v => T + ph - (max ? ph * v / max : 0);
+    const every = Math.max(1, Math.ceil(n / 22));
+    const avgLine = o.showAvg && n > 1 ? rows.reduce((a, r) => a + r.v, 0) / n : null;
+    const drawSeries = (arr, col, dashed, op) => {
+      let q = '';
+      if(type === 'bar'){
+        const bw = Math.max(2, Math.min(52, step * (prev && !dashed ? 0.42 : (prev ? 0.42 : 0.72)))), off = prev ? (dashed ? bw / 2 + 1 : -bw / 2 - 1) : 0;
+        arr.forEach((r, i) => { const y = Y(r.v), h = T + ph - y; q += `<rect x="${(X(i) + off - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h, 0).toFixed(1)}" rx="2" fill="${col}" opacity="${op}"><title>${esc(r.label)}: ${esc(f(r.v))}</title></rect>`; });
+      } else {
+        const pts = arr.map((r, i) => X(i).toFixed(1) + ',' + Y(r.v).toFixed(1));
+        if(type === 'area' && !dashed) q += `<polygon points="${X(0).toFixed(1)},${T + ph} ${pts.join(' ')} ${X(arr.length - 1).toFixed(1)},${T + ph}" fill="${col}" opacity=".18"/>`;
+        q += `<polyline fill="none" stroke="${col}" stroke-width="${dashed ? 2 : 2.6}" ${dashed ? 'stroke-dasharray="6 5"' : ''} stroke-linejoin="round" opacity="${op}" points="${pts.join(' ')}"/>`;
+        if(!dashed) arr.forEach((r, i) => { q += `<circle cx="${X(i).toFixed(1)}" cy="${Y(r.v).toFixed(1)}" r="${n > 45 ? 2 : 3.6}" fill="${col}"><title>${esc(r.label)}: ${esc(f(r.v))}</title></circle>`; });
+      }
+      return q;
+    };
+    if(prev) s += drawSeries(prev, C.muted, true, .85);
+    s += drawSeries(rows, C.bar, false, 1);
+    if(avgLine != null){ const y = Y(avgLine); s += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="${C.text}" stroke-width="1.2" stroke-dasharray="3 4" opacity=".6"/><text x="${W - R - 4}" y="${y - 5}" text-anchor="end" font-size="11" fill="${C.text}" opacity=".85">середнє ${esc(f(avgLine))}</text>`; }
+    if(o.showVals && n <= 16 && !prev) rows.forEach((r, i) => { if(r.v > 0) s += `<text x="${X(i).toFixed(1)}" y="${(Y(r.v) - 6).toFixed(1)}" text-anchor="middle" font-size="11" fill="${C.text}">${esc(f(r.v))}</text>`; });
+    rows.forEach((r, i) => { if(i % every === 0){ const x = X(i).toFixed(1), y = T + ph + 16; s += n > 12 ? `<text transform="translate(${x},${y}) rotate(-40)" text-anchor="end" font-size="11" fill="${C.muted}">${esc(r.label)}</text>` : `<text x="${x}" y="${y}" text-anchor="middle" font-size="11" fill="${C.muted}">${esc(r.label)}</text>`; } });
+    if(prev) s += `<rect x="${L}" y="2" width="12" height="8" rx="2" fill="${C.bar}"/><text x="${L + 17}" y="10" font-size="11" fill="${C.text}">поточний період</text><rect x="${L + 120}" y="2" width="12" height="8" rx="2" fill="${C.muted}"/><text x="${L + 137}" y="10" font-size="11" fill="${C.text}">попередній (така ж тривалість)</text>`;
+    return s + '</svg>';
+  }
+  // --- горизонтальні стовпці ---
+  const rh = prev ? 38 : 30, L = 260, R = 120, T = 12, H = T * 2 + rows.length * rh, pw = W - L - R;
+  const pm = new Map((prev || []).map(r => [String(r.key), r.v]));
+  const max = Math.max(...rows.map(r => r.v), ...(prev ? prev.map(r => r.v) : [0]), 0) || 1, total = rows.reduce((a, r) => a + r.v, 0);
+  let s = head(H);
   rows.forEach((r, i) => {
-    const y = T + i * rh, w = Math.max(2, pw * r.v / max), lab = r.label.length > 28 ? r.label.slice(0, 27) + '…' : r.label;
-    const pct = (metric !== 'avg' && total > 0) ? ' · ' + Math.round(r.v / total * 100) + '%' : '';
-    s += `<text x="${L - 8}" y="${y + 19}" text-anchor="end" font-size="13" fill="${C.text}">${esc(lab)}</text><rect x="${L}" y="${y + 5}" width="${w.toFixed(1)}" height="20" rx="3" fill="${C.bar}"><title>${esc(r.label)}: ${esc(f(r.v))}</title></rect><text x="${(L + w + 6).toFixed(1)}" y="${y + 19}" font-size="12" fill="${C.muted}">${esc(f(r.v))}${pct}</text>`;
+    const y = T + i * rh, w = Math.max(2, pw * r.v / max), lab = r.label.length > 30 ? r.label.slice(0, 29) + '…' : r.label;
+    const pct = (o.metric !== 'avg' && total > 0) ? ' · ' + Math.round(r.v / total * 100) + '%' : '';
+    s += `<text x="${L - 8}" y="${y + (prev ? 16 : 19)}" text-anchor="end" font-size="13" fill="${C.text}">${esc(lab)}</text><rect x="${L}" y="${y + 4}" width="${w.toFixed(1)}" height="${prev ? 15 : 20}" rx="3" fill="${C.bar}"><title>${esc(r.label)}: ${esc(f(r.v))}</title></rect><text x="${(L + w + 6).toFixed(1)}" y="${y + (prev ? 16 : 19)}" font-size="12" fill="${C.text}">${esc(f(r.v))}${pct}</text>`;
+    if(prev){ const pv = pm.get(String(r.key)) || 0, pw2 = Math.max(2, pw * pv / max); s += `<rect x="${L}" y="${y + 21}" width="${pw2.toFixed(1)}" height="9" rx="3" fill="${C.muted}" opacity=".8"><title>Попередній період: ${esc(f(pv))}</title></rect><text x="${(L + pw2 + 6).toFixed(1)}" y="${y + 30}" font-size="11" fill="${C.muted}">${esc(f(pv))}</text>`; }
   });
   return s + '</svg>';
 }
+function chColors(){
+  const cs = getComputedStyle(document.documentElement), g = (n, d) => (cs.getPropertyValue(n) || '').trim() || d;
+  return {bar: g('--saffron', '#e8a93a'), text: g('--text', '#f1e7da'), muted: g('--text-muted', '#a8998a'), grid: g('--border', '#3a2e24'), bg: g('--surface', '#251d16')};
+}
+const CH_FIELDS = ['chMetric', 'chDim', 'chGran', 'chType', 'chPeriod', 'chFrom', 'chTo', 'chStatus', 'chSource', 'chCarrier', 'chProd', 'chTop', 'chSort'];
+const CH_CHECKS = ['chCompare', 'chVals', 'chAvg', 'chFill'];
+function chSave(){
+  try{ const o = {}; CH_FIELDS.forEach(id => { o[id] = document.getElementById(id).value; }); CH_CHECKS.forEach(id => { o[id] = document.getElementById(id).checked; }); localStorage.setItem('chSettings', JSON.stringify(o)); }catch(e){}
+}
+function chLoad(){
+  try{
+    const o = JSON.parse(localStorage.getItem('chSettings') || 'null'); if(!o) return;
+    CH_FIELDS.forEach(id => { const e = document.getElementById(id); if(e && o[id] != null && id !== 'chProd' && [...(e.options || [{value: o[id]}])].some(x => x.value === o[id] || e.tagName === 'INPUT')) e.value = o[id]; });
+    CH_CHECKS.forEach(id => { const e = document.getElementById(id); if(e && o[id] != null) e.checked = !!o[id]; });
+  }catch(e){}
+}
+function chFillProducts(){
+  const sel = document.getElementById('chProd'); if(!sel) return;
+  const sig = kits.length + ':' + kits.map(k => k.id).join(',').length;
+  if(sel.dataset.sig === sig) return; sel.dataset.sig = sig;
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">Усі товари</option>' + kits.filter(k => !k.archived).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'uk')).map(k => `<option value="${k.id}">${escapeAttr(k.name || '')}</option>`).join('');
+  if([...sel.options].some(o => o.value === cur)) sel.value = cur;
+}
+let chInit = false;
 function renderChartsReport(){
   const box = document.getElementById('chartsOut'); if(!box) return;
+  if(!chInit){ chInit = true; chLoad(); }
   const body = document.getElementById('rb-charts'); if(body && body.style.display === 'none') return;
-  const metric = document.getElementById('chMetric').value, dim = document.getElementById('chDim').value;
-  let gran = document.getElementById('chGran').value, type = document.getElementById('chType').value;
-  const list = orders.filter(o => inReportRange(o.date) && isLiveOrder(o));
-  document.getElementById('chGranWrap').style.display = dim === 'time' ? '' : 'none';
-  document.getElementById('chTypeWrap').style.display = (dim === 'time' || dim === 'weekday') ? '' : 'none';
+  chFillProducts();
+  const g = id => document.getElementById(id).value, chk = id => document.getElementById(id).checked;
+  const metric = g('chMetric'), dim = g('chDim'); let gran = g('chGran'); const type = g('chType');
+  const per0 = chPeriod();
+  const isTime = dim === 'time', isTW = isTime || dim === 'weekday';
+  document.getElementById('chGranWrap').style.display = isTime ? '' : 'none';
+  document.getElementById('chTopWrap').style.display = (dim === 'product' || dim === 'city') ? '' : 'none';
+  document.getElementById('chSortWrap').style.display = isTW ? 'none' : '';
+  document.getElementById('chCustom').style.display = g('chPeriod') === 'custom' ? 'flex' : 'none';
+  const tsel = document.getElementById('chType'), want = isTW ? [['bar', 'Стовпці'], ['line', 'Лінія'], ['area', 'Лінія із заливкою']] : [['bar', 'Стовпці'], ['donut', 'Кругова']];
+  if(tsel.dataset.mode !== (isTW ? 'tw' : 'br')){ const cur = tsel.value; tsel.dataset.mode = isTW ? 'tw' : 'br'; tsel.innerHTML = want.map(w => `<option value="${w[0]}">${w[1]}</option>`).join(''); if(want.some(w => w[0] === cur)) tsel.value = cur; }
+  const list = chFilterList(per0);
+  let per = per0;
+  if(!per.from || !per.to){ const ds = list.map(o => o.date).sort(); if(!per.from && ds.length) per = Object.assign({}, per, {from: ds[0]}); if(!per.to) per = Object.assign({}, per, {to: ds.length ? ds[ds.length - 1] : todayStr()}); }
   let note = '';
-  if(dim === 'time' && gran === 'day'){
-    const ds = list.map(o => o.date).filter(Boolean).sort();
-    if(ds.length && daysBetween(ds[0], ds[ds.length - 1]) > 120){ gran = 'week'; note = 'Період довгий, тому дані згруповано за тижнями.'; }
+  if(isTime && gran === 'day' && per.from && daysBetween(per.from, per.to) > 120){ gran = 'week'; note = 'період довгий — дані згруповано за тижнями'; }
+  const topN = Number(g('chTop')) || 0, sortBy = g('chSort'), fill = chk('chFill');
+  const cur = chCompute(list, metric, dim, gran, g('chProd'));
+  const rows = chRows(cur, dim, gran, per, topN, sortBy, fill);
+  let prevRows = null;
+  if(chk('chCompare') && per.from && per.to && g('chPeriod') !== 'all'){
+    const len = daysBetween(per.from, per.to) + 1, pTo = chAdd(per.from, -1), pFrom = chAdd(pTo, -(len - 1));
+    const prevList = chFilterList({from: pFrom, to: pTo});
+    const pc = chCompute(prevList, metric, dim, gran, g('chProd'));
+    if(isTime){
+      const pr = chRows(pc, dim, gran, {from: pFrom, to: pTo}, 0, sortBy, true);
+      prevRows = rows.map((r, i) => ({key: r.key, label: pr[i] ? pr[i].label : '', v: pr[i] ? pr[i].v : 0}));
+    } else if(dim === 'weekday') prevRows = chRows(pc, dim, gran, per, 0, sortBy, true);
+    else prevRows = chRows(pc, dim, gran, per, 0, 'value', false);
+    note += (note ? '; ' : '') + 'порівняння з ' + pFrom.split('-').reverse().join('.') + ' — ' + pTo.split('-').reverse().join('.');
   }
-  const rows = chCompute(list, metric, dim, gran);
-  const svg = chSvg(rows, metric, dim, type);
-  const sum = rows.reduce((a, r) => a + r.v, 0);
-  box.innerHTML = (svg || '<div class="hint">Немає даних за обраний період.</div>')
-    + `<div class="hint" style="margin-top:6px;">${escapeAttr(CH_METRICS[metric].label)} · ${escapeAttr(CH_DIMS[dim])} · замовлень у періоді: ${list.length}${metric !== 'avg' && rows.length ? ' · разом: ' + (CH_METRICS[metric].money ? fmt(sum) : Math.round(sum)) : ''}${note ? ' · ' + note : ''}. Скасовані й повернені не враховуються. Період — той, що обрано вгорі звітів.</div>`;
-  window._chRows = rows;
+  const svg = chSvg(rows, prevRows, {metric, dim, type, colors: chColors(), showVals: chk('chVals'), showAvg: chk('chAvg') && isTW});
+  const sum = rows.reduce((a, r) => a + r.v, 0), nice = d => d ? d.split('-').reverse().join('.') : '…';
+  box.innerHTML = (svg || '<div class="hint" style="padding:12px;">Немає даних за обраний період і фільтри.</div>')
+    + `<div class="hint" style="margin-top:6px;"><b>${escapeAttr(CH_METRICS[metric].label)}</b> · ${escapeAttr(CH_DIMS[dim])} · ${nice(per.from)} — ${nice(per.to)} · замовлень: ${list.length}${metric !== 'avg' && rows.length ? ' · разом: ' + (CH_METRICS[metric].money ? fmt(sum) : Math.round(sum)) : ''}${note ? ' · ' + note : ''}</div>`;
+  window._chRows = rows; window._chPrev = prevRows;
+  chSave();
 }
+function chReset(){ try{ localStorage.removeItem('chSettings'); }catch(e){} location.reload(); }
 function chDownloadPng(){
   const svgEl = document.querySelector('#chartsOut svg'); if(!svgEl){ alert('Немає діаграми.'); return; }
   const vb = svgEl.viewBox.baseVal, scale = 2;
   const xml = new XMLSerializer().serializeToString(svgEl).replace('width="100%"', 'width="' + vb.width + '" height="' + vb.height + '"');
   const img = new Image();
-  img.onload = () => {
-    const cv = document.createElement('canvas'); cv.width = vb.width * scale; cv.height = vb.height * scale;
-    const cx = cv.getContext('2d'); cx.scale(scale, scale); cx.drawImage(img, 0, 0);
-    cv.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'diagram_' + todayStr() + '.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000); });
-  };
+  img.onload = () => { const cv = document.createElement('canvas'); cv.width = vb.width * scale; cv.height = vb.height * scale; const cx = cv.getContext('2d'); cx.scale(scale, scale); cx.drawImage(img, 0, 0);
+    cv.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'diagram_' + todayStr() + '.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000); }); };
   img.onerror = () => alert('Не вдалося створити PNG.');
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
 }
 function chExportExcel(){
   const rows = window._chRows || []; if(!rows.length){ alert('Немає даних.'); return; }
-  const metric = document.getElementById('chMetric').value, dim = document.getElementById('chDim').value;
-  exportStyledExcel({downloadName: 'diagram_' + todayStr() + '.xlsx', sheetName: 'Діаграма', headers: [CH_DIMS[dim], CH_METRICS[metric].label], rows: rows.map(r => [r.label, Math.round(r.v * 100) / 100])});
+  const prev = window._chPrev, metric = document.getElementById('chMetric').value, dim = document.getElementById('chDim').value;
+  const heads = [CH_DIMS[dim], CH_METRICS[metric].label].concat(prev ? ['Попередній період'] : []);
+  exportStyledExcel({downloadName: 'diagram_' + todayStr() + '.xlsx', sheetName: 'Діаграма', headers: heads, rows: rows.map((r, i) => [r.label, Math.round(r.v * 100) / 100].concat(prev ? [Math.round(((prev[i] || {}).v || 0) * 100) / 100] : []))});
 }
 
 function renderExtraReports(){
