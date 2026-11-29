@@ -432,7 +432,7 @@
   #xmasLayer .xm-garland::before{content:"";position:absolute;left:-2%;right:-2%;top:-14px;height:26px;border-bottom:2px solid #2e6b3a;border-radius:50%;}
   #xmasLayer .xm-bulb{width:9px;height:12px;border-radius:50% 50% 55% 55%;margin-top:8px;animation:xmBlink 1.6s infinite ease-in-out;box-shadow:0 0 8px currentColor;background:currentColor;}
   @keyframes xmBlink{0%,100%{opacity:1}50%{opacity:.35}}
-  #xmasLayer .xm-pepper{position:absolute;top:16px;left:-440px;font-size:46px;white-space:nowrap;animation:xmRun 18s linear infinite;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));}
+  #xmasLayer .xm-pepper{position:fixed;top:0;left:0;transform:translate(-3000px,0);will-change:transform;font-size:46px;white-space:nowrap;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));}
   #xmasLayer .xm-pp{position:relative;margin-left:-1.25em;top:-.25em;z-index:2;width:1em;height:1em;vertical-align:baseline;}
   #xmasLayer .xm-hat{position:absolute;left:.2em;top:-.2em;width:0;height:0;border-left:.33em solid transparent;border-right:.33em solid transparent;border-bottom:.54em solid #e53935;transform:rotate(-12deg);}
   #xmasLayer .xm-hat::after{content:'';position:absolute;left:-.125em;top:-.17em;width:.25em;height:.25em;border-radius:50%;background:#fff;}
@@ -448,7 +448,6 @@
   #xmasLayer .xm-gifts b:nth-child(3){left:.38em;bottom:.5em;transform:rotate(-8deg);}
   #xmasLayer .xm-pk{margin-left:-.75em;position:relative;top:-.1em;z-index:1;font-size:.8em;}
   #xmasLayer .xm-pepper>.xm-sl,#xmasLayer .xm-pepper>span:nth-child(3),#xmasLayer .xm-pepper>span:nth-child(4),#xmasLayer .xm-pepper>#xmSeal{}
-  @keyframes xmRun{from{left:100vw}to{left:-440px}}
   @keyframes xmHop{0%,100%{transform:translateY(0) rotate(-8deg)}50%{transform:translateY(-6px) rotate(8deg)}}
   #xmasSnow{position:fixed;inset:0;z-index:149;pointer-events:none;}
   #xmasBtn{position:fixed;left:10px;bottom:10px;z-index:151;width:34px;height:34px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-size:16px;opacity:.8;}
@@ -474,7 +473,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.150 · 29.11.2026 15:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.152 · 29.11.2026 17:55</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -1995,7 +1994,7 @@
         <div><label>Показник</label><select id="chMetric" onchange="renderChartsReport()">
           <option value="rev">Виручка (оплачені)</option><option value="sum">Сума замовлень</option><option value="profit">Валовий прибуток</option><option value="cnt">Кількість замовлень</option><option value="qty">Продано штук</option><option value="avg">Середній чек</option></select></div>
         <div><label>Розріз</label><select id="chDim" onchange="renderChartsReport()">
-          <option value="time">Динаміка в часі</option><option value="product">За товарами / наборами</option><option value="source">За джерелом (сайт / вручну)</option><option value="carrier">За доставкою (НП / Укрпошта)</option><option value="pay">За оплатою</option><option value="city">За містами</option><option value="weekday">За днями тижня</option></select></div>
+          <option value="time">Динаміка в часі</option><option value="product">За товарами / наборами</option><option value="source">За джерелом (сайт / вручну)</option><option value="carrier">За доставкою (НП / Укрпошта)</option><option value="pay">За способом оплати</option><option value="city">За містами</option><option value="weekday">За днями тижня</option></select></div>
         <div id="chGranWrap"><label>Групувати</label><select id="chGran" onchange="renderChartsReport()"><option value="day">По днях</option><option value="week">По тижнях</option><option value="month">По місяцях</option></select></div>
         <div><label>Вигляд</label><select id="chType" onchange="renderChartsReport()"><option value="bar">Стовпці</option><option value="line">Лінія</option><option value="area">Лінія із заливкою</option></select></div>
         <div id="chTopWrap"><label>Показати</label><select id="chTop" onchange="renderChartsReport()"><option value="5">Топ 5</option><option value="10">Топ 10</option><option value="12" selected>Топ 12</option><option value="20">Топ 20</option><option value="0">Усі</option></select></div>
@@ -2783,7 +2782,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86150; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86152; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -2823,7 +2822,7 @@ function scheduleSave(){
               try{ actAdd('синхр.', ro.id, ro.customer || '', '⚠ Підтягнуто з сервера: замовлення було відсутнє тут, але лишалось у базі (його зберіг інший пристрій/вкладка, ймовірно стара версія)'); }catch(e){}
               orders.push(ro); return; // замовлення, з'явилось деінде — просто додаємо
             }
-            ['ttnNumber','ttnRef','ukrTtnNumber','ukrShipmentUuid','npStatusText','npStatusCode','npReturned','status','atBranchSince','delivered','deliveredDate','packed','packedAt','packedTs','packedBy','packPhotoId','packPhotoN','packNoPhoto','packPhotoPurged','labelPrinted','labelPrintedAt','labelPrintedBy','returnDone','returnKeep','shipped','shippedBy','shippedMarkAt','packerSent','packerSentAt','shippedDate','paidDate','paidDateGuess','shipConfirmed']
+            ['ttnNumber','ttnRef','ukrTtnNumber','ukrShipmentUuid','npStatusText','npStatusCode','npReturned','status','atBranchSince','delivered','deliveredDate','packed','packedAt','packedTs','packedBy','packPhotoId','packPhotoN','packNoPhoto','packPhotoPurged','labelPrinted','labelPrintedAt','labelPrintedBy','returnDone','returnKeep','shipped','shippedBy','shippedMarkAt','packerSent','packerSentAt','shippedDate','paidDate','paidDateGuess','paidVia','shipConfirmed']
               .forEach(f => { if(ro[f] && !lo[f]) lo[f] = ro[f]; });
           });
           resolveDuplicateOrderIds();
@@ -5156,6 +5155,33 @@ function xmasMusicToggle(ev){
   }
   if(pr && pr.then) pr.then(function(){ b.classList.add('on'); }).catch(askLink); else b.classList.add('on');
 }
+
+/* ---------- запряжка Санти літає екраном випадковими маршрутами ---------- */
+function xmasFly(){
+  var el = document.querySelector('#xmasLayer .xm-pepper'); if(!el) return;
+  try{ if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return; }catch(e){}
+  if(document.hidden || document.body.classList.contains('xmas-off') || !el.animate){ setTimeout(xmasFly, 3000); return; }
+  var W = window.innerWidth, H = window.innerHeight, w = el.offsetWidth || 300, h = el.offsetHeight || 60;
+  var ltr = Math.random() < .5, x0 = ltr ? -w - 30 : W + 30, x1 = ltr ? W + 30 : -w - 30;
+  var n = 3 + Math.floor(Math.random() * 3), minY = 50, maxY = Math.max(minY + 40, H - h - 30);
+  var y = minY + Math.random() * (maxY - minY), pts = [];
+  for(var i = 0; i <= n; i++){
+    var x = x0 + (x1 - x0) * i / n; y = Math.min(maxY, Math.max(minY, y + (Math.random() - .5) * H * .55));
+    if(i === 0 || i === n) y = Math.min(maxY, Math.max(minY, y));
+    pts.push([x, y]);
+  }
+  var frames = pts.map(function(pt, i){
+    var nx = pts[Math.min(i + 1, n)], pv = pts[Math.max(i - 1, 0)];
+    var dy = nx[1] - pv[1], dx = Math.abs(nx[0] - pv[0]) || 1;
+    var tilt = Math.max(-14, Math.min(14, Math.atan2(dy, dx) * 180 / Math.PI)), ang = ltr ? tilt : -tilt;
+    return {transform: 'translate(' + pt[0].toFixed(0) + 'px,' + pt[1].toFixed(0) + 'px) rotate(' + ang.toFixed(1) + 'deg) scaleX(' + (ltr ? -1 : 1) + ')', easing: 'ease-in-out'};
+  });
+  var speed = 110 + Math.random() * 70; // px/с
+  var anim = el.animate(frames, {duration: Math.round((W + 2 * w + 60) / speed * 1000), fill: 'forwards'});
+  window._xmasAnim = anim;
+  anim.onfinish = function(){ setTimeout(xmasFly, 1500 + Math.random() * 7000); };
+}
+setTimeout(xmasFly, 1200);
 function xmasToggle(){
   var off = document.body.classList.toggle('xmas-off');
   if(off) xmasMusicStop();
@@ -8335,7 +8361,7 @@ function duplicateOrder(sourceId){
   copy.sendToTelegram = true;
   copy.errLog = [];
   copy.sendSms = false;
-  ['ukrRecipientUuid','ukrStatusText','deliveredDate','atBranchSince','branchReminderSentDate','packedTs','packedBy','shippedBy','shippedMarkAt','packerSent','packerSentAt','shippedDate','paidDate','paidDateGuess','labelPrintedAt','labelPrintedBy','codPaymentDate','codReceivedAmount','deliveryCost'].forEach(f => { if(f in copy) copy[f] = ''; });
+  ['ukrRecipientUuid','ukrStatusText','deliveredDate','atBranchSince','branchReminderSentDate','packedTs','packedBy','shippedBy','shippedMarkAt','packerSent','packerSentAt','shippedDate','paidDate','paidDateGuess','paidVia','labelPrintedAt','labelPrintedBy','codPaymentDate','codReceivedAmount','deliveryCost'].forEach(f => { if(f in copy) copy[f] = ''; });
   copy.shipConfirmed = false; copy.labelPrinted = false; copy.npReturned = false; copy.keepActive = false;
   delete copy.cbReceipt; delete copy.pkText; delete copy.pkShipped; delete copy.pkDelivered; delete copy.pkReturned; delete copy.pkAt;
   orders.push(copy);
@@ -8470,14 +8496,15 @@ function stampShippedDates(){
 }
 // дата оплати: для вже оплачених до цього оновлення — приблизно (дата отримання клієнтом або дата замовлення), надалі — день, коли позначили «оплачено»
 function stampPaidDates(){
-  const baseline = !appSettings.paidStampInit;
+  const baseline = !appSettings.paidStampInit, viaBase = !appSettings.paidViaInit;
   orders.forEach(o => {
-    if(!o.paid){ if(o.paidDate){ o.paidDate = ''; o.paidDateGuess = false; } return; }
+    if(!o.paid){ if(o.paidDate){ o.paidDate = ''; o.paidDateGuess = false; } if(o.paidVia) o.paidVia = ''; return; }
+    if(!o.paidVia) o.paidVia = o.monoPaymentId ? 'mono' : (viaBase ? 'unknown' : 'manual');
     if(o.paidDate) return;
     if(baseline){ o.paidDate = o.deliveredDate || o.date || ''; o.paidDateGuess = true; }
     else { o.paidDate = todayStr(); o.paidDateGuess = false; }
   });
-  appSettings.paidStampInit = true;
+  appSettings.paidStampInit = true; appSettings.paidViaInit = true;
 }
 // повертає {orders, from, to} — відфільтровані відправки за поточними полями модалки (період + чекбокси статусів)
 function getFilteredShipments(){
@@ -10207,7 +10234,7 @@ function applyUkrStatus(o, statusItem){
   const textLower = (o.ukrStatusText || '').toLowerCase();
   if((textLower.includes('переказ') || textLower.includes('оплат') || textLower.includes('післяплат')) &&
      (textLower.includes('виплачен') || textLower.includes('перерахован') || textLower.includes('зарахован') || textLower.includes('здійснен'))){
-    o.paid = true;
+    o.paid = true; if(!o.paidVia) o.paidVia = 'cod';
   }
 
   if(o.npReturned && o.status !== 'Скасовано') o.status = 'Повернено';
@@ -11376,7 +11403,7 @@ function applyNpStatus(o, statusItem){
     (statusLower.includes('переказ') && (statusLower.includes('видано') || statusLower.includes('виплачен') || statusLower.includes('перерахован') || statusLower.includes('зарахован'))) ||
     (statusLower.includes('оплат') && (statusLower.includes('здійснен') || statusLower.includes('отриман') || statusLower.includes('зарахован')));
   if(paidPhraseMatch){
-    o.paid = true;
+    o.paid = true; if(!o.paidVia) o.paidVia = 'cod';
   }
   // Фактичне отримання посилки отримувачем — лише тоді вважаємо "доставлено".
   if(statusLower.includes('отримано') || paidPhraseMatch){
@@ -11394,7 +11421,7 @@ function applyNpStatus(o, statusItem){
     // За вашим рішенням: якщо була сума післяплати/контролю оплати — вважаємо оплаченим одразу
     // після доставки (без очікування окремого підтвердження переказу, якого API все одно не дає).
     // Автоматично додається дохід у касу; звірку з реальним надходженням коштів робите самі пізніше.
-    if(Number(o.codAmount) > 0) o.paid = true;
+    if(Number(o.codAmount) > 0){ o.paid = true; if(!o.paidVia) o.paidVia = 'cod'; }
   }
   // Клієнт відмовився / посилка їде назад — це НЕ доставка, окремо позначаємо для контролю повернення коштів.
   if(statusLower.includes('поверн') || statusLower.includes('відмова')){
@@ -11728,7 +11755,7 @@ function createOrdersFromDeliveryReportUnmatched(){
       // якщо в звіті немає суми післяплати (контролю оплати) — вважаємо, що замовлення вже оплачене
       // наперед (передоплата), на суму оголошеної вартості з того самого звіту.
       if(!(Number(o.codAmount) > 0) && Number(o.cost) > 0){
-        o.paid = true;
+        o.paid = true; o.paidVia = 'prepaid';
         o.codReceivedAmount = Number(o.cost);
         o.codPaymentDate = o.date;
       }
@@ -14705,7 +14732,7 @@ const CH_DIMS = {
   product:'За товарами / наборами',
   source: 'За джерелом (сайт / вручну)',
   carrier:'За доставкою (НП / Укрпошта)',
-  pay:    'За оплатою (наперед / накладений)',
+  pay:    'За способом оплати (передоплата / післяплата)',
   city:   'За містами',
   weekday:'За днями тижня'
 };
@@ -14739,6 +14766,14 @@ function chPeriod(){
   else if(v === 'year'){ from = d.getFullYear() + '-01-01'; }
   else if(v === 'all'){ from = ''; to = ''; }
   return {from: from || '', to: to || ''};
+}
+function chPayKind(o){
+  if(o.paid){
+    if(o.paidVia === 'cod') return 'Післяплата (забрали на пошті)';
+    if(o.paidVia === 'unknown' || !o.paidVia) return 'Оплачено, спосіб невідомий (до оновлення)';
+    return 'Передоплата (Monobank / сайт / вручну)';
+  }
+  return Number(o.codAmount) > 0 ? 'Післяплата, ще не забрали' : 'Не оплачено';
 }
 function chDate(o){
   const m = document.getElementById('chDateMode').value;
@@ -14788,7 +14823,7 @@ function chCompute(list, metric, dim, gran, prodFilter){
       if(dim === 'time'){ key = chDateKey(chDate(o), gran); label = key; }
       else if(dim === 'source'){ key = o.fromSite ? '🌐 З сайту' : '✍ Вручну / інше'; label = key; }
       else if(dim === 'carrier'){ key = o.deliveryMethod || 'Не вказано'; label = key; }
-      else if(dim === 'pay'){ key = o.paid ? 'Оплачено наперед' : (Number(o.codAmount) > 0 ? 'Накладений платіж' : 'Не оплачено'); label = key; }
+      else if(dim === 'pay'){ key = chPayKind(o); label = key; }
       else if(dim === 'city'){ key = (o.city || o.ukrCity || 'Не вказано').trim(); label = key; }
       else if(dim === 'weekday'){ const d = new Date((chDate(o) || '').slice(0, 10) + 'T00:00:00'); if(isNaN(d)) return; key = (d.getDay() + 6) % 7; label = CH_WD[key]; }
       if(!key && key !== 0) return;
@@ -16259,6 +16294,7 @@ function monoApply(pid, orderId){
   if(!confirm(`Позначити замовлення №${o.id} ${o.customer || ''} оплаченим?${diff}\n\nНадходження: ${fmt(p.amount)} грн, ${new Date(p.time*1000).toLocaleString('uk-UA')}\nВід: ${p.counter || p.desc || '—'}${p.comment ? '\nКоментар: ' + p.comment : ''}`)) return;
   o.monoPaymentId = p.id; p.done = true;
   toggleOrderPaid(orderId, true);
+  o.paidVia = 'mono';
   try{ if(p.time){ const pd = new Date(p.time * 1000); o.paidDate = pd.getFullYear() + '-' + String(pd.getMonth() + 1).padStart(2, '0') + '-' + String(pd.getDate()).padStart(2, '0'); o.paidDateGuess = false; scheduleSave(); } }catch(e){}
   renderAttention();
 }
@@ -20279,7 +20315,7 @@ async function runSiteImport(manual){
         if(siteIsCancelled(so) && !o.shipped && !o.ttnNumber && !o.ukrTtnNumber && o.status !== 'Скасовано'){
           o.status = 'Скасовано'; o.notes = (o.notes ? o.notes + '\n' : '') + '⚠️ На сайті замовлення скасовано' + (so.removed ? ' (оплата не відбулась)' : ''); ch = true;
         }
-        if(so.payStatus === 'paid' && !o.paid){ o.paid = true; o.codAmount = ''; ch = true; }
+        if(so.payStatus === 'paid' && !o.paid){ o.paid = true; o.paidVia = 'site'; o.codAmount = ''; ch = true; }
         if(so.version) o.siteVersion = so.version;
         if(ch) updated++;
       } else if(siteOrderReady(so) && !siteIsCancelled(so)){
