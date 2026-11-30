@@ -476,7 +476,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.156 · 30.11.2026 13:15</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.157 · 30.11.2026 15:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2785,7 +2785,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86156; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86157; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -10147,10 +10147,16 @@ async function runTrackLookup(){
     let fullShipment = null, fullErr = null;
     if(ukrToken && ukrBearer){
       try{
-        fullShipment = await ukrApiCall('GET', `/shipments/${encodeURIComponent(digits)}`, null, 'ecom');
+        const tries = [];
+        if(order && order.ukrShipmentUuid) tries.push(`/shipments/${encodeURIComponent(order.ukrShipmentUuid)}`);
+        tries.push(`/shipments/${encodeURIComponent(digits)}`, `/shipments/barcode/${encodeURIComponent(digits)}`);
+        for(const pth of tries){
+          try{ fullShipment = await ukrApiCall('GET', pth, null, 'ecom'); if(fullShipment) break; }catch(e){ fullErr = e.message; }
+        }
+        if(fullShipment) fullErr = null;
       }catch(e){ fullErr = e.message; }
     }
-    if(fullShipment && (fullShipment.recipient || fullShipment.sender || fullShipment.status)){
+    if(fullShipment && (fullShipment.recipient || fullShipment.sender || fullShipment.status || fullShipment.postPay !== undefined)){
       const rec = fullShipment.recipient || {};
       const send = fullShipment.sender || {};
       const addr = (rec.addresses && rec.addresses[0] && rec.addresses[0].address) || {};
@@ -10161,7 +10167,7 @@ async function runTrackLookup(){
           ${send.name || send.lastName ? `Відправник: ${escapeAttr(send.name || [send.lastName,send.firstName,send.middleName].filter(Boolean).join(' '))}<br>` : ''}
           ${addr.city ? `Адреса: ${escapeAttr([addr.postcode, addr.city, addr.street, addr.houseNumber].filter(Boolean).join(', '))}<br>` : ''}
           ${fullShipment.status ? `Статус: ${escapeAttr(fullShipment.status)}<br>` : ''}
-          ${fullShipment.postPay ? `Післяплата: ${escapeAttr(String(fullShipment.postPay))} грн<br>` : ''}
+          <strong>Післяплата: ${fullShipment.postPay ? escapeAttr(String(fullShipment.postPay)) + ' грн' : 'немає (0)'}</strong>${fullShipment.transferPostPayToBankAccount ? ' · на рахунок' : ''}<br>
         </div>`;
     } else if(!ukrTrackingBearer && !ukrBearer){
       carrierHtml = '<p class="hint" style="color:var(--danger);">Це схоже на номер Укрпошти (13 цифр), але не вказано Bearer для статус-трекінгу в «Налаштування доставки».</p>';
