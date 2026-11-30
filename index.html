@@ -433,6 +433,9 @@
   #xmasLayer .xm-bulb{width:9px;height:12px;border-radius:50% 50% 55% 55%;margin-top:8px;animation:xmBlink 1.6s infinite ease-in-out;box-shadow:0 0 8px currentColor;background:currentColor;}
   @keyframes xmBlink{0%,100%{opacity:1}50%{opacity:.35}}
   #xmasLayer .xm-pepper{position:fixed;top:0;left:0;transform:translate(-3000px,0);will-change:transform;font-size:46px;white-space:nowrap;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));}
+  #luxPepper{position:fixed;left:50%;bottom:0;height:52vh;max-height:560px;z-index:100000;pointer-events:none;transform:translate(-50%,110%);filter:drop-shadow(0 10px 24px rgba(0,0,0,.55));}
+  #luxPepper svg{height:100%;width:auto;display:block;overflow:visible;}
+  @media (prefers-reduced-motion:reduce){#luxPepper{display:none;}}
   #xmasLayer .xm-pp{position:relative;margin-left:-1.25em;top:-.25em;z-index:2;width:1em;height:1em;vertical-align:baseline;}
   #xmasLayer .xm-hat{position:absolute;left:.2em;top:-.2em;width:0;height:0;border-left:.33em solid transparent;border-right:.33em solid transparent;border-bottom:.54em solid #e53935;transform:rotate(-12deg);}
   #xmasLayer .xm-hat::after{content:'';position:absolute;left:-.125em;top:-.17em;width:.25em;height:.25em;border-radius:50%;background:#fff;}
@@ -473,7 +476,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.153 · 29.11.2026 18:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.156 · 30.11.2026 13:15</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2782,7 +2785,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86153; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86156; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -8303,6 +8306,43 @@ function newOrderDefaults(id){
   };
 }
 
+
+function luxCelebrate(){
+  try{
+    if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var old = document.getElementById('luxPepper'); if(old) old.remove();
+    var el = document.createElement('div'); el.id = 'luxPepper';
+    el.innerHTML = '<svg viewBox="0 0 200 260" xmlns="http://www.w3.org/2000/svg"><path d="M70 62C115 50 165 90 152 150C142 200 100 240 40 232C80 200 52 110 70 62Z" fill="#e53935" stroke="#a51d1a" stroke-width="4"/><path d="M70 62C70 38 86 22 106 22L113 46C97 46 92 54 92 66Z" fill="#43a047" stroke="#2e7d32" stroke-width="3"/><path d="M62 52Q104 4 146 44L140 62Q104 34 68 66Z" fill="#d32f2f" stroke="#8e1b1b" stroke-width="3"/><rect x="58" y="56" width="92" height="14" rx="7" fill="#fff"/><circle cx="148" cy="38" r="9" fill="#fff"/><circle cx="92" cy="110" r="12" fill="#fff"/><circle cx="126" cy="112" r="12" fill="#fff"/><circle cx="95" cy="110" r="6" fill="#222"/><circle cx="129" cy="112" r="6" fill="#222"/><circle cx="97" cy="108" r="2" fill="#fff"/><circle cx="131" cy="110" r="2" fill="#fff"/><path d="M84 142Q112 176 142 142Z" fill="#3b0d0d" stroke="#3b0d0d" stroke-width="3" stroke-linejoin="round"/><path d="M92 146Q112 152 134 146L132 150Q112 156 94 150Z" fill="#fff"/><ellipse cx="76" cy="136" rx="9" ry="5" fill="#ff8a80" opacity=".8"/><ellipse cx="148" cy="138" rx="9" ry="5" fill="#ff8a80" opacity=".8"/><path d="M140 176Q172 184 176 146" fill="none" stroke="#a51d1a" stroke-width="12" stroke-linecap="round"/><g class="lx-thumb"><path d="M164 92Q166 70 176 56Q186 52 187 62L184 90Z" fill="#ffe0b2" stroke="#c98a3c" stroke-width="3" stroke-linejoin="round"/><rect x="150" y="88" width="52" height="58" rx="20" fill="#ffe0b2" stroke="#c98a3c" stroke-width="3"/><path d="M152 104H178M152 118H178M154 132H178" stroke="#c98a3c" stroke-width="2.5" stroke-linecap="round" fill="none"/></g></svg>';
+    document.body.appendChild(el);
+    if(!el.animate){ setTimeout(function(){ el.remove(); }, 1800); return; }
+    el.style.transformOrigin = '50% 100%';
+    var T = function(y, sc, r){ return 'translate(-50%,' + y + '%) scale(' + sc + ') rotate(' + r + 'deg)'; };
+    var a = el.animate([
+      {transform: T(115, .3, -25), opacity: 0, offset: 0},
+      {transform: T(-6, 1.12, 8), opacity: 1, offset: .2, easing: 'ease-out'},
+      {transform: T(3, .94, -5), offset: .3},
+      {transform: T(-2, 1.04, 3), offset: .4},
+      {transform: T(0, 1, 0), offset: .5},
+      {transform: T(0, 1.03, 0), offset: .62},
+      {transform: T(0, 1, 0), offset: .74},
+      {transform: T(-8, 1.08, 6), offset: .82, easing: 'ease-in'},
+      {transform: T(115, .5, 20), opacity: 0, offset: 1}
+    ], {duration: 2800});
+    var th = el.querySelector('.lx-thumb');
+    if(th && th.animate){
+      th.style.transformBox = 'fill-box'; th.style.transformOrigin = '50% 100%';
+      th.animate([{transform:'scale(1) rotate(0deg)'},{transform:'scale(1.25) rotate(-14deg)'},{transform:'scale(1) rotate(0deg)'},{transform:'scale(1.25) rotate(-14deg)'},{transform:'scale(1) rotate(0deg)'}], {duration: 1500, delay: 600, easing: 'ease-in-out'});
+    }
+    var sp = ['✨','⭐','✨','🌟','✨'];
+    sp.forEach(function(ch, n){
+      var d = document.createElement('span'); d.textContent = ch;
+      d.style.cssText = 'position:absolute;font-size:' + (22 + n % 3 * 10) + 'px;left:' + (n % 2 ? 78 + n * 4 : 6 + n * 5) + '%;top:' + (12 + n * 14) + '%;opacity:0;';
+      el.appendChild(d);
+      if(d.animate) d.animate([{opacity:0, transform:'scale(.2) rotate(0deg)'},{opacity:1, transform:'scale(1.3) rotate(90deg)', offset:.4},{opacity:0, transform:'scale(.4) rotate(200deg)'}], {duration: 900, delay: 500 + n * 180});
+    });
+    a.onfinish = function(){ el.remove(); };
+  }catch(e){}
+}
 function addOrder(){
   // якщо активний фільтр (напр. «Статус: Повернено») — щойно створене замовлення («Нове»)
   // йому не відповідає і просто не показується в списку, тому спершу скидаємо фільтри,
@@ -8324,6 +8364,7 @@ function addOrder(){
   renderOrdersSummary();
   scheduleSave();
   scrollToOrderCard(id);
+  luxCelebrate();
 }
 
 // прокручує сторінку до картки конкретного замовлення (наприклад, щойно створеного)
