@@ -458,6 +458,13 @@
   #xmasMusicBtn.on{border-color:var(--saffron);opacity:1;box-shadow:0 0 8px var(--saffron);}
   body.xmas-off #xmasMusicBtn{display:none;}
   @media print{#xmasMusicBtn{display:none !important;}}
+  #xmasTrees{position:fixed;inset:0;z-index:140;pointer-events:none;overflow:hidden;}
+  #xmasTrees .xm-tree{position:absolute;filter:drop-shadow(0 3px 5px rgba(0,0,0,.45));opacity:.8;}
+  #xmasTrees .xm-tree svg{display:block;width:100%;height:100%;overflow:visible;}
+  #xmasTrees .xm-tree circle.b{animation:xmBlink 1.8s infinite ease-in-out;}
+  body.xmas-off #xmasTrees{display:none;}
+  @media print{#xmasTrees{display:none !important;}}
+  @media (prefers-reduced-motion:reduce){#xmasTrees .xm-tree circle.b{animation:none;}}
   body.xmas-off #xmasLayer,body.xmas-off #xmasSnow{display:none;}
   @media print{#xmasLayer,#xmasSnow,#xmasBtn{display:none !important;}}
   @media (prefers-reduced-motion:reduce){#xmasLayer .xm-pepper,#xmasLayer .xm-bulb{animation:none;}#xmasSnow{display:none;}}
@@ -476,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.157 · 30.11.2026 15:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.158 · 30.11.2026 20:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2785,7 +2792,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86157; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86158; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -5201,6 +5208,38 @@ function xmasFly(){
   anim.onfinish = function(){ setTimeout(xmasFly, 1500 + Math.random() * 7000); };
 }
 setTimeout(xmasFly, 1200);
+
+/* ---------- ялинки з іграшками, розкидані по екрану ---------- */
+function xmasTrees(){
+  var host = document.getElementById('xmasTrees');
+  if(!host){ host = document.createElement('div'); host.id = 'xmasTrees'; host.setAttribute('aria-hidden','true'); document.body.appendChild(host); }
+  host.innerHTML = '';
+  var W = window.innerWidth, H = window.innerHeight;
+  var count = W < 700 ? 4 : (W < 1200 ? 6 : 9), placed = [], tries = 0;
+  var cols = ['#e53935','#ffd54f','#42a5f5','#ec407a','#ff9800','#ab47bc','#fff'];
+  while(placed.length < count && tries++ < 400){
+    var sz = 70 + Math.random() * 40, w = sz * .75;           // середній розмір: 70–110 px заввишки
+    var x = 8 + Math.random() * Math.max(10, W - w - 16), y = 46 + Math.random() * Math.max(10, H - sz - 60);
+    var ok = placed.every(function(q){ return Math.hypot(q.x - x, q.y - y) > 170; });
+    if(!ok) continue;
+    placed.push({x: x, y: y, sz: sz, w: w});
+  }
+  placed.forEach(function(t){
+    var d = document.createElement('div'); d.className = 'xm-tree';
+    d.style.cssText = 'left:' + t.x.toFixed(0) + 'px;top:' + t.y.toFixed(0) + 'px;width:' + t.w.toFixed(0) + 'px;height:' + t.sz.toFixed(0) + 'px;transform:rotate(' + ((Math.random() - .5) * 8).toFixed(1) + 'deg);';
+    var balls = '', pts = [[30,22],[22,34],[39,36],[15,50],[30,52],[45,52],[10,64],[24,66],[38,64],[51,66]];
+    pts.forEach(function(p, i){
+      balls += '<circle class="b" cx="' + p[0] + '" cy="' + p[1] + '" r="2.8" fill="' + cols[(i + Math.floor(Math.random() * 7)) % cols.length] + '" style="animation-delay:' + (Math.random() * 1.8).toFixed(2) + 's"/>';
+    });
+    d.innerHTML = '<svg viewBox="0 0 60 80"><rect x="26" y="68" width="8" height="10" rx="1" fill="#6d4c2f"/>'
+      + '<path d="M30 10 L47 36 L38 36 L54 62 L6 62 L22 36 L13 36 Z" fill="#2e7d32" stroke="#1b5e20" stroke-width="1.5" stroke-linejoin="round"/>'
+      + '<path d="M30 10 L40 26 L20 26 Z" fill="#388e3c"/>'
+      + balls + '<path d="M30 0 L32 6 L38 6 L33 10 L35 16 L30 12 L25 16 L27 10 L22 6 L28 6 Z" fill="#ffd54f" stroke="#c79100" stroke-width=".8"/></svg>';
+    host.appendChild(d);
+  });
+}
+xmasTrees();
+(function(){ var tm; window.addEventListener('resize', function(){ clearTimeout(tm); tm = setTimeout(xmasTrees, 400); }); })();
 function xmasToggle(){
   var off = document.body.classList.toggle('xmas-off');
   if(off) xmasMusicStop();
