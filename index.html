@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.158 · 30.11.2026 20:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.160 · 01.12.2026 23:58</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -503,6 +503,7 @@
       <div class="hdr-tb-group hdr-tools-group">
         <span id="quickKitSlot"></span>
         <label style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-muted);cursor:pointer;" title="Раз на 10 хвилин (і при відкритті) застосунок сам звіряє ТТН з Новою поштою й Укрпоштою та пише в групу про повернення, прибуття на відділення й довге очікування"><input type="checkbox" id="autoSyncToggle" checked onchange="autoSyncEnabled=this.checked;scheduleSave();" style="width:auto;accent-color:var(--saffron);"> Автооновлення доставки</label>
+        <label style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-muted);cursor:pointer;" title="Вимкнено — статуси оновлюються самі, але повідомлення в Telegram-групу автоматично не йдуть (ні з програми, ні з сервера). Звіти в групу надсилаєш лише ти вручну."><input type="checkbox" id="autoSyncTgToggle" onchange="appSettings.autoSyncTg=this.checked;scheduleSave();" style="width:auto;accent-color:var(--saffron);"> Слати в Telegram автоматично</label>
         <span class="hint" id="autoSyncInfo" style="font-size:11px;"></span>
         <span class="hint" id="backupInfo" style="font-size:11px;"></span>
         <button class="btn-ghost" onclick="exportBackup()" title="Завантажити повну копію всіх даних файлом (містить також ключі/токени — зберігайте у безпечному місці)">⬇ Зберегти копію</button>
@@ -1995,6 +1996,22 @@
   <div class="summary" id="reportsSummary" style="margin-bottom:1.5rem;"></div>
 
   <div class="section-title">
+    <span id="rb-daymoney-title" style="cursor:pointer;" onclick="toggleReportBlock('rb-daymoney');renderDayMoney()">▾ 💰 Гроші за день</span>
+    <span class="btns"><button class="btn btn-sm" onclick="dayMoneyCopy()">📋 Копіювати</button></span>
+  </div>
+  <div id="rb-daymoney">
+    <div class="catalog-panel" style="margin-bottom:2rem;"><div style="padding:14px 16px;">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="btn btn-sm" onclick="dayMoneyShift(-1)">◀</button>
+        <input type="date" id="dmDate" onchange="renderDayMoney()" style="width:auto;">
+        <button class="btn btn-sm" onclick="dayMoneyShift(1)">▶</button>
+        <button class="btn btn-sm" onclick="dayMoneyToday()">Сьогодні</button>
+      </div>
+      <div id="dayMoney"></div>
+    </div></div>
+  </div>
+
+  <div class="section-title">
     <span id="rb-charts-title" style="cursor:pointer;" onclick="toggleReportBlock('rb-charts');renderChartsReport()">▾ 📊 Діаграми</span>
     <span class="btns"><button class="btn btn-sm" onclick="chReset()" title="Скинути налаштування діаграми">↺ Скинути</button><button class="btn btn-sm" onclick="chDownloadPng()">⬇ PNG</button><button class="btn btn-sm" onclick="chExportExcel()">⬇ Excel</button></span>
   </div>
@@ -2661,7 +2678,8 @@ function applyRemoteData(data){
   smsTemplate = data.smsTemplate || smsTemplate;
   smsArrivedTemplate = data.smsArrivedTemplate || smsArrivedTemplate;
   smsBranchReminderTemplate = data.smsBranchReminderTemplate || smsBranchReminderTemplate;
-  appSettings = Object.assign({autoSmsArrived: false, autoSmsShipped: false, cb: {}}, data.appSettings || {});
+  appSettings = Object.assign({autoSmsArrived: false, autoSmsShipped: false, autoSyncTg: false, cb: {}}, data.appSettings || {});
+  { const _tgCb = document.getElementById('autoSyncTgToggle'); if(_tgCb) _tgCb.checked = appSettings.autoSyncTg === true; }
   // видалені користувачем замовлення не приймаємо назад із застарілих записів інших пристроїв
   if(Array.isArray(appSettings.delOrderKeys) && appSettings.delOrderKeys.length){
     const dk = new Set(appSettings.delOrderKeys);
@@ -2792,7 +2810,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86158; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86160; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -6965,7 +6983,7 @@ let smsToken = '';
 let smsSender = 'Papriko';
 let smsTemplate = 'Vitayemo! Vashe zamovlennya vidpravleno. TTN: {ttn}. Suma zamovlennya: {sum} grn. Dyakuyemo za pokupku!';
 let smsArrivedTemplate = 'Vasha posylka pributla u viddilennya. TTN: {ttn}. Suma zamovlennya: {sum} grn. Zaberit, bud laska!';
-let appSettings = {autoSmsArrived: false, autoSmsShipped: false, cb: {}};
+let appSettings = {autoSmsArrived: false, autoSmsShipped: false, autoSyncTg: false, cb: {}};
 /* ---------- Checkbox (ПРРО): фіскальні чеки ---------- */
 function cbCfg(){ return Object.assign({license:'', login:'', password:'', pin:'', tax:'', apiBase:'', payCod:'CASHLESS', payPrepaid:'CASH', auto:false, defaultOn:false}, appSettings.cb || {}); }
 function saveCheckboxSettings(showMsg){
@@ -11708,13 +11726,15 @@ async function runAutoSyncDelivery(reason){
     if(completed.length) parts.push(`✅ <b>Доставлено й оплачено:</b>\n` + completed.map(x => `• ${escapeHtml(x.customer)} — ${escapeHtml(x.ttn)}`).join('\n'));
 
     let sentNote = '';
-    if(parts.length && !baseline && tgBotToken && tgChatId && telegramNotificationsEnabled){
+    if(parts.length && !baseline && tgBotToken && tgChatId && telegramNotificationsEnabled && appSettings.autoSyncTg === true){
       let text = '🚚 <b>Оновлення доставки</b>\n\n' + parts.join('\n\n');
       if(text.length > 3900) text = text.slice(0, 3900) + '\n…';
       const r = await sendTelegramMessage(text);
       sentNote = r.ok ? ' · повідомлення в групу надіслано' : (' · Telegram: ' + r.error);
     } else if(parts.length && baseline){
       sentNote = ' · перший прохід без сповіщень';
+    } else if(parts.length && appSettings.autoSyncTg !== true){
+      sentNote = ' · Telegram-сповіщення вимкнено';
     }
 
     const hhmm = new Date().toTimeString().slice(0, 5);
@@ -15112,7 +15132,62 @@ function chExportExcel(){
   exportStyledExcel({downloadName: 'diagram_' + todayStr() + '.xlsx', sheetName: 'Діаграма', headers: heads, rows: rows.map((r, i) => [r.label, Math.round(r.v * 100) / 100].concat(prev ? [Math.round(((prev[i] || {}).v || 0) * 100) / 100] : []))});
 }
 
+
+/* ---------- звіт «Гроші за день»: забрані післяплати + проставлені «оплачено» ---------- */
+function dayMoneyCompute(date){
+  const cod = [], tick = [];
+  orders.forEach(o => {
+    if(!o || !isLiveOrder(o) || o.npReturned || !o.paid) return;
+    const codAmt = Number(o.codAmount) || 0;
+    const isCod = o.paidVia === 'cod' || (o.delivered && codAmt > 0);
+    if(isCod){
+      const d = String(o.deliveredDate || o.paidDate || '').slice(0, 10);
+      if(d !== date) return;
+      cod.push({o, sum: codAmt || Number(o.codAmountWas) || calcOrder(o).total, guess: !o.deliveredDate});
+    } else {
+      if(String(o.paidDate || '').slice(0, 10) !== date) return;
+      tick.push({o, sum: calcOrder(o).total, guess: !!o.paidDateGuess, via: o.paidVia});
+    }
+  });
+  const sumOf = a => a.reduce((x, r) => x + r.sum, 0);
+  return {cod, tick, codSum: sumOf(cod), tickSum: sumOf(tick), total: sumOf(cod) + sumOf(tick)};
+}
+const DM_VIA = {mono: '💳 Monobank', site: '🌐 сайт', prepaid: '💳 передоплата', manual: '✋ відмічено вручну', unknown: '✅ оплачено', cod: '💵 післяплата'};
+function dayMoneyDate(){
+  const el = document.getElementById('dmDate'); if(!el) return todayStr();
+  if(!el.value) el.value = todayStr();
+  return el.value;
+}
+function dayMoneyShift(n){
+  const el = document.getElementById('dmDate'); if(!el) return;
+  const d = new Date((el.value || todayStr()) + 'T12:00:00'); d.setDate(d.getDate() + n);
+  el.value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  renderDayMoney();
+}
+function dayMoneyToday(){ const el = document.getElementById('dmDate'); if(el){ el.value = todayStr(); renderDayMoney(); } }
+function renderDayMoney(){
+  const host = document.getElementById('dayMoney'); if(!host) return;
+  const date = dayMoneyDate(), r = dayMoneyCompute(date);
+  const row = (x, label) => `<div class="wh-row" style="display:grid;grid-template-columns:50px 1fr 190px 100px;gap:8px;padding:6px 0;border-top:1px solid var(--border);">`
+    + `<div style="color:var(--text-faint);">№${x.o.id}</div><div>${escapeAttr(x.o.customer || 'Без імені')}</div><div style="color:var(--text-muted);">${label}${x.guess ? ' <span title="дата орієнтовна">~</span>' : ''}</div><div style="text-align:right;font-weight:600;">${fmt(x.sum)} грн</div></div>`;
+  const cod = r.cod.map(x => row(x, '📦 забрали післяплату')).join('');
+  const tick = r.tick.map(x => row(x, DM_VIA[x.via] || '✅ оплачено')).join('');
+  host.innerHTML = `<div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:12px;">`
+    + `<div><div class="hint">Усього за день</div><div style="font-size:26px;font-weight:700;color:var(--saffron);">${fmt(r.total)} грн</div></div>`
+    + `<div><div class="hint">📦 Забрані післяплати (${r.cod.length})</div><div style="font-size:20px;font-weight:600;">${fmt(r.codSum)} грн</div></div>`
+    + `<div><div class="hint">✅ Проставлено «оплачено» (${r.tick.length})</div><div style="font-size:20px;font-weight:600;">${fmt(r.tickSum)} грн</div></div></div>`
+    + (cod || tick ? cod + tick : '<div class="hint">За цю дату оплат не знайдено.</div>')
+    + `<div class="hint" style="margin-top:8px;">Післяплата рахується за днем, коли клієнт забрав посилку, решта — за днем, коли поставлено «оплачено». «~» — дата орієнтовна (з часів до оновлення). Замовлення не дублюються.</div>`;
+}
+function dayMoneyCopy(){
+  const date = dayMoneyDate(), r = dayMoneyCompute(date);
+  const line = (x, l) => `№${x.o.id} ${x.o.customer || ''} — ${fmt(x.sum)} грн (${l})`;
+  const txt = `Гроші за ${date}: ${fmt(r.total)} грн\nЗабрані післяплати: ${fmt(r.codSum)} грн (${r.cod.length})\nПроставлено «оплачено»: ${fmt(r.tickSum)} грн (${r.tick.length})\n\n`
+    + r.cod.map(x => line(x, 'післяплата')).concat(r.tick.map(x => line(x, DM_VIA[x.via] || 'оплачено'))).join('\n');
+  try{ navigator.clipboard.writeText(txt); }catch(e){ prompt('Скопіюйте:', txt); }
+}
 function renderExtraReports(){
+  try{ renderDayMoney(); }catch(e){ console.warn('[daymoney]', e); }
   try{ renderChartsReport(); }catch(e){ console.warn('[charts]', e); }
   renderSourcesReport();
   renderPairsReport();
