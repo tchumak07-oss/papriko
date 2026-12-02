@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.160 · 01.12.2026 23:58</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.161 · 02.12.2026 10:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2810,7 +2810,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86160; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86161; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -3533,6 +3533,7 @@ function catRowHtml(c){
       <input type="number" step="0.01" value="${c.cost}" oninput="updateCatalog(${c.id},'cost',this.value)" title="собівартість за одиницю (ставиться з накладної, можна змінити вручну)" placeholder="собівартість">
       <input type="number" step="0.01" value="${c.price||''}" oninput="updateCatalog(${c.id},'price',this.value)" title="ціна продажу за одиницю — підставляється в замовлення" placeholder="ціна продажу">
       <span style="display:flex;gap:4px;">
+        <button class="btn-ghost" onclick="catalogToKit(${c.id})" aria-label="В товари" title="Перенести в Товари / набори (з довідника зникне, у архіві його можна відновити)">📦</button>
         <button class="btn-ghost" onclick="archiveCatalogItem(${c.id})" aria-label="В архів" title="Перенести в архів (не показується у списках, можна відновити)">🗄</button>
         <button class="btn-ghost" onclick="removeCatalogItem(${c.id})" aria-label="Видалити" title="Видалити назавжди">×</button>
       </span>
@@ -3600,6 +3601,23 @@ function archiveCatalogItem(id){
   if(undoStack.length > 10) undoStack.shift();
   showUndoToast(`В архів: «${c.name}»`, true);
   catalogArchiveRefresh();
+}
+function catalogToKit(id){
+  const c = catalogItem(id); if(!c) return;
+  const nm = String(c.name || '').trim();
+  const dup = kits.find(k => String(k.name || '').trim().toLowerCase() === nm.toLowerCase());
+  if(dup && !confirm(`Товар «${nm}» уже є в Товарах. Створити ще один з такою ж назвою?`)) return;
+  const usedIn = kits.filter(k => (k.components || []).some(cp => cp.refType !== 'kit' && cp.catalogId === id)).length;
+  if(usedIn && !confirm(`«${nm}» використовується як інгредієнт у наборах (${usedIn}). Вони продовжать його враховувати, але в довіднику він зникне (його можна відновити з архіву). Перенести?`)) return;
+  const kid = nextKitId++;
+  const kit = {id: kid, sku: nextSku(), name: nm || 'Новий товар', type: 'Набір', components: [], composition: [], weight: 0, logistics: 0, marketing: 0, price: Number(c.price) || 0, qty: 0, collapsed: true};
+  if(Number(c.cost) > 0) kit.costManual = Number(c.cost);
+  kits.push(kit);
+  c.archived = true; c.archivedAt = todayStr();
+  undoStack.push({label:'Перенесено в товари', restoreFn: () => { c.archived = false; c.archivedAt = ''; const i = kits.indexOf(kit); if(i >= 0) kits.splice(i, 1); catalogArchiveRefresh(); renderKits(); renderSummary(); renderChart(); scheduleSave(); }});
+  if(undoStack.length > 10) undoStack.shift();
+  showUndoToast(`«${nm}» перенесено в Товари / набори. Заповни ціну й собівартість там.`, true);
+  catalogArchiveRefresh(); renderKits(); renderSummary(); renderChart(); scheduleSave();
 }
 function restoreCatalogItem(id){
   const c = catalogItem(id); if(!c) return;
