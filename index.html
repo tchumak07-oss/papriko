@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.170 · 07.12.2026 22:45</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.171 · 07.12.2026 23:10</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -1217,6 +1217,20 @@
   </div><!-- /section-orders -->
 
   <div id="section-clients" class="app-section">
+
+  <div class="section-title" style="margin-top:0;">
+    <span id="rb-blacklist-title" style="cursor:pointer;" onclick="toggleReportBlock('rb-blacklist')">▸ ⛔ Чорний список <span class="n" id="blacklistCount"></span></span>
+  </div>
+  <div id="rb-blacklist" style="display:none;margin-bottom:18px;">
+    <p class="hint" style="margin:0 0 8px;">Сюди автоматично потрапляють усі телефони з повернень (статус «Повернено» або повернена НП/Укрпошта). Якщо повернення не з вини клієнта — натисни «Не вважати». Також можна додати номер вручну.</p>
+    <div class="delivery-grid" style="margin-bottom:8px;">
+      <div><label>Телефон</label><input type="text" id="blNewPhone" placeholder="0671234567"></div>
+      <div><label>Імʼя</label><input type="text" id="blNewName"></div>
+      <div style="grid-column:span 2;"><label>Причина</label><input type="text" id="blNewReason" placeholder="напр. не забирає посилки"></div>
+    </div>
+    <div class="fb-row"><button class="btn btn-sm" onclick="blacklistAdd()">+ Додати в чорний список</button></div>
+    <div id="blacklistList" style="margin-top:10px;overflow-x:auto;"></div>
+  </div>
 
   <div class="section-title" style="margin-top:0;">
     База клієнтів <span class="n" id="clientCount"></span>
@@ -2620,6 +2634,7 @@ function buildStatePayload(full){
   const payload = {
     catalog, kits, orders: full === true ? orders : mainOrders(), clients, cashTransactions, counterparties, supplierOrder, supplierOrderHistory, npApiKey, ocrApiKey, npSender, tgBotToken, tgChatId, telegramNotificationsEnabled,
     ukrBearer, ukrToken, ukrProxyUrl, ukrTrackingBearer, ukrSender, smsToken, smsSender, tsToken, tsViberSender, tsSmsSender, tsProxyUrl, smsTemplate, smsArrivedTemplate, smsBranchReminderTemplate, appSettings, anthropicApiKey,
+    blacklist, blacklistExempt,
     invoices, sellerName, sellerEdrpou, sellerIpn, sellerAddress, sellerBankName, sellerIban, sellerMfo, sellerPhone,
     nextCatalogId, nextKitId, nextOrderId, nextClientId, nextMovementId, nextCashId, receipts, nextReceiptId, nextCounterpartyId, nextSupplierOrderId, nextInvoiceId, nextInvoiceNumber,
     quickOrderKitId, tgProcessedIds, tgLastUpdateId, autoSyncEnabled, autoSyncBaselineDone, ownerPhone, tareTypes, nextTareId,
@@ -2689,6 +2704,7 @@ function applyRemoteData(data){
   // «зникло» та дублювала його. Для старих записів (без uid) звірка й далі йде за числовим id;
   // uid є лише в замовленнях, створених після цього оновлення — там він один, з моменту створення.
   clients = data.clients || [];
+  blacklist = Array.isArray(data.blacklist) ? data.blacklist : []; blacklistExempt = Array.isArray(data.blacklistExempt) ? data.blacklistExempt : [];
   cashTransactions = data.cashTransactions || [];
   counterparties = data.counterparties || [];
   supplierOrder = data.supplierOrder || {supplier:'', counterpartyId:'', date:'', number:'', items:[]};
@@ -2845,7 +2861,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86170; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86171; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -10563,6 +10579,7 @@ function extractUkrDeliveryCost(sh){
 async function createUkrShipment(orderId){
   const o = orderById(orderId);
   if(!o) return;
+  if(!blGuard(o)) return;
   applyFreeShipping(o); // поріг безкоштовної доставки — перед створенням накладної
   const resultEl = document.getElementById(`ukr-result-${orderId}`);
   const btnEl = document.getElementById(`ukr-create-btn-${orderId}`);
@@ -11424,6 +11441,7 @@ let npWaybillInFlight = new Set();
 async function createNpWaybill(orderId){
   const o = orderById(orderId);
   if(!o) return;
+  if(!blGuard(o)) return;
   applyFreeShipping(o); // поріг безкоштовної доставки — перед створенням накладної
   const resultEl = document.getElementById(`ttn-result-${orderId}`);
   const btnEl = document.getElementById(`np-create-btn-${orderId}`);
@@ -12460,8 +12478,8 @@ function carrierBadgeHtml(o){
     'Самовивіз': {label:'СВ', bg:'var(--cardamom)', fg:'var(--cardamom-text)'}
   };
   const m = map[o.deliveryMethod];
-  if(!m) return '';
-  return `<span class="status-badge" title="${escapeAttr(o.deliveryMethod)}" style="background:${m.bg};color:${m.fg};font-weight:700;">${m.label}</span>`;
+  if(!m) return blBadgeHtml(o);
+  return `<span class="status-badge" title="${escapeAttr(o.deliveryMethod)}" style="background:${m.bg};color:${m.fg};font-weight:700;">${m.label}</span>${blBadgeHtml(o)}`;
 }
 
 const SHIP_TRACK_ICON_BOX = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8L12 3 3 8v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/></svg>';
@@ -17713,6 +17731,63 @@ function mergeClientGroup(gi){
   scheduleSave();
 }
 
+/* ---------- чорний список клієнтів ---------- */
+let blacklist = [];        // ручні записи: {id, key, phone, name, reason, date}
+let blacklistExempt = [];  // ключі телефонів, яких НЕ вважати чорним списком попри повернення
+function blPhoneKey(ph){ const d = String(ph||'').replace(/\D/g,''); return d.length >= 9 ? d.slice(-9) : ''; }
+let _blCache = null, _blTs = 0;
+function blacklistEntries(force){
+  if(!force && _blCache && Date.now() - _blTs < 1500) return _blCache;
+  const map = new Map();
+  orders.forEach(o => {
+    if(!(o.npReturned || o.pkReturned || o.status === 'Повернено')) return;
+    const k = blPhoneKey(o.phone); if(!k || blacklistExempt.includes(k)) return;
+    const e = map.get(k) || {key:k, phone:o.phone, name:o.customer||'', reason:'', returns:0, last:'', auto:true};
+    e.returns++; const d = String(o.returnDate || o.date || '').slice(0,10); if(d > e.last) e.last = d;
+    map.set(k, e);
+  });
+  blacklist.forEach(b => {
+    const e = map.get(b.key);
+    if(e){ e.manual = b; e.reason = b.reason || e.reason; }
+    else map.set(b.key, {key:b.key, phone:b.phone, name:b.name||'', reason:b.reason||'', returns:0, last:b.date||'', auto:false, manual:b});
+  });
+  _blCache = map; _blTs = Date.now();
+  return map;
+}
+function blacklistFind(phone){ const k = blPhoneKey(phone); return k ? (blacklistEntries().get(k) || null) : null; }
+function blBadgeHtml(o){
+  const e = blacklistFind(o && o.phone); if(!e) return '';
+  return `<span class="status-badge" title="Чорний список: ${escapeAttr(e.returns ? 'повернень: '+e.returns : (e.reason||'додано вручну'))}" style="background:#7a1f1f;color:#fff;font-weight:700;">⛔ ЧС</span>`;
+}
+function blGuard(o){
+  const e = blacklistFind(o && o.phone); if(!e) return true;
+  return confirm(`⛔ Клієнт у чорному списку (${e.returns ? 'повернень: '+e.returns : 'додано вручну'}${e.reason ? ', '+e.reason : ''}).\nВсе одно створити накладну?`);
+}
+function blacklistAdd(){
+  const ph = document.getElementById('blNewPhone').value.trim(), k = blPhoneKey(ph);
+  if(!k){ alert('Вкажіть коректний телефон (мінімум 9 цифр).'); return; }
+  if(blacklist.some(b => b.key === k)){ alert('Цей номер уже в чорному списку.'); return; }
+  blacklist.push({id: Date.now(), key:k, phone:ph, name: document.getElementById('blNewName').value.trim(), reason: document.getElementById('blNewReason').value.trim(), date: todayStr()});
+  blacklistExempt = blacklistExempt.filter(x => x !== k);
+  ['blNewPhone','blNewName','blNewReason'].forEach(i => document.getElementById(i).value = '');
+  scheduleSave(); renderBlacklist(); renderOrders();
+}
+function blacklistRemove(key){
+  const e = blacklistEntries(true).get(key); if(!e) return;
+  if(!confirm(e.returns ? 'Не вважати цей номер чорним списком? Повернення в історії залишаться.' : 'Прибрати номер із чорного списку?')) return;
+  blacklist = blacklist.filter(b => b.key !== key);
+  if(e.returns && !blacklistExempt.includes(key)) blacklistExempt.push(key);
+  _blCache = null; scheduleSave(); renderBlacklist(); renderOrders();
+}
+function renderBlacklist(){
+  const el = document.getElementById('blacklistList'); if(!el) return;
+  const rows = [...blacklistEntries(true).values()].sort((a,b) => (b.returns - a.returns) || String(b.last).localeCompare(a.last));
+  const c = document.getElementById('blacklistCount'); if(c) c.textContent = rows.length;
+  if(!rows.length){ el.innerHTML = '<div class="comp-empty">Чорний список порожній.</div>'; return; }
+  const td = 'style="padding:6px 8px;"';
+  el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);text-align:left;"><th ${td}>Клієнт</th><th ${td}>Телефон</th><th ${td}>Повернень</th><th ${td}>Остання</th><th ${td}>Причина</th><th></th></tr></thead><tbody>${rows.map(e => `<tr style="border-bottom:1px solid var(--border);"><td ${td}>${escapeAttr(e.name)}</td><td ${td}>${escapeAttr(e.phone)}</td><td ${td}>${e.returns || '—'}</td><td ${td}>${escapeAttr(e.last)}</td><td ${td}>${escapeAttr(e.reason || (e.auto ? 'автоматично з повернень' : ''))}</td><td ${td}><button class="btn btn-sm" onclick="blacklistRemove('${e.key}')">${e.returns ? 'Не вважати' : 'Прибрати'}</button></td></tr>`).join('')}</tbody></table>`;
+}
+
 function renderClients(){
   const q = (document.getElementById('clientSearch').value || '').trim().toLowerCase();
   const el = document.getElementById('clientList');
@@ -17723,6 +17798,7 @@ function renderClients(){
     el.innerHTML = filtered.map(c => c.collapsed ? clientCollapsedHtml(c) : clientExpandedHtml(c)).join('');
   }
   document.getElementById('clientCount').textContent = clients.length;
+  try{ renderBlacklist(); }catch(e){}
 }
 
 function exportClientsExcel(){
