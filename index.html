@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.166 · 07.12.2026 11:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.167 · 07.12.2026 13:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -1794,27 +1794,6 @@
         <div class="hint" id="smsStatus" style="margin-top:6px;"></div>
       </div>
       <div class="catalog-group">
-        <div class="catalog-group-title">Viber / SMS розсилка (TurboSMS)</div>
-        <p class="hint" style="margin:0 0 8px;">Viber (з автоматичним SMS, якщо Viber не доставлено). У кабінеті turbosms.ua увімкніть «HTTP API» і створіть ключ. Ключ вводьте лише сюди.</p>
-        <div class="delivery-grid">
-          <div style="grid-column:span 2;"><label>API-токен TurboSMS</label><input type="text" id="tsTokenInput" placeholder="токен з кабінету turbosms.ua"></div>
-          <div><label>Viber-відправник</label><input type="text" id="tsViberSenderInput" placeholder="ім'я з кабінету TurboSMS"></div>
-          <div><label>SMS-відправник (запасний)</label><input type="text" id="tsSmsSenderInput" placeholder="напр. Papriko"></div>
-          <div style="grid-column:span 2;"><label>Проксі-URL (лише якщо браузер блокує запит)</label><input type="text" id="tsProxyInput" placeholder="необов'язково"></div>
-        </div>
-        <div class="fb-row" style="margin-top:8px;"><button class="btn btn-sm" onclick="saveTurboSettings()">Зберегти</button></div>
-        <div class="hint" id="tsStatus" style="margin-top:6px;"></div>
-        <div style="margin-top:12px;border-top:1px solid var(--border,#ddd);padding-top:10px;">
-          <label>Ручна розсилка: номер</label>
-          <input type="text" id="tsPhoneInput" placeholder="напр. 0671231234" style="max-width:260px;">
-          <label style="margin-top:8px;display:block;">Текст повідомлення</label>
-          <textarea class="order-notes" id="tsTextInput" rows="4" oninput="document.getElementById('tsCount').textContent=this.value.length" placeholder="Текст, який отримає клієнт"></textarea>
-          <div class="hint">Символів: <span id="tsCount">0</span></div>
-          <div class="fb-row" style="margin-top:6px;"><button class="btn btn-sm btn-primary" id="tsSendBtn" onclick="turboManualSend()">Надіслати Viber</button></div>
-          <div class="hint" id="tsResult" style="margin-top:6px;"></div>
-        </div>
-      </div>
-      <div class="catalog-group">
         <div class="catalog-group-title">Укрпошта — API (для створення декларацій)</div>
         <p class="hint" style="margin:0 0 8px;">Дані видає ваш менеджер Укрпошти після підписання договору: PRODUCTION BEARER eCom і PROD_COUNTERPARTY TOKEN. Сервер Укрпошти блокує прямі запити з браузера, тому потрібна проміжна Firebase Cloud Function (проксі) — адресу вставте нижче після деплою.</p>
         <div class="delivery-grid">
@@ -1939,6 +1918,28 @@
       </div>
       <div class="hint" id="setTplStatus" style="margin-top:6px;"></div>
       <p class="hint" style="margin-top:12px;">Ключ SMS Fly та ім'я відправника — у блоці «Налаштування доставки (Нова Пошта / Укрпошта)» вище.</p>
+    </div></div>
+
+    <div class="catalog-panel" style="margin-bottom:14px;"><div style="padding:14px 16px;">
+              <div class="catalog-group-title">Viber / SMS розсилка (TurboSMS)</div>
+        <p class="hint" style="margin:0 0 8px;">Viber (з автоматичним SMS, якщо Viber не доставлено). У кабінеті turbosms.ua увімкніть «HTTP API» і створіть ключ. Ключ вводьте лише сюди.</p>
+        <div class="delivery-grid">
+          <div style="grid-column:span 2;"><label>API-токен TurboSMS</label><input type="text" id="tsTokenInput" placeholder="токен з кабінету turbosms.ua"></div>
+          <div><label>Viber-відправник</label><input type="text" id="tsViberSenderInput" placeholder="ім'я з кабінету TurboSMS"></div>
+          <div><label>SMS-відправник (запасний)</label><input type="text" id="tsSmsSenderInput" placeholder="напр. Papriko"></div>
+          <div style="grid-column:span 2;"><label>Проксі-URL (лише якщо браузер блокує запит)</label><input type="text" id="tsProxyInput" placeholder="необов'язково"></div>
+        </div>
+        <div class="fb-row" style="margin-top:8px;"><button class="btn btn-sm" onclick="saveTurboSettings()">Зберегти</button></div>
+        <div class="hint" id="tsStatus" style="margin-top:6px;"></div>
+        <div style="margin-top:12px;border-top:1px solid var(--border,#ddd);padding-top:10px;">
+          <label>Ручна розсилка: номер</label>
+          <input type="text" id="tsPhoneInput" placeholder="напр. 0671231234" style="max-width:260px;">
+          <label style="margin-top:8px;display:block;">Текст повідомлення</label>
+          <textarea class="order-notes" id="tsTextInput" rows="4" oninput="document.getElementById('tsCount').textContent=this.value.length" placeholder="Текст, який отримає клієнт"></textarea>
+          <div class="hint">Символів: <span id="tsCount">0</span></div>
+          <div class="fb-row" style="margin-top:6px;"><button class="btn btn-sm btn-primary" id="tsSendBtn" onclick="turboManualSend()">Надіслати Viber</button></div>
+          <div class="hint" id="tsResult" style="margin-top:6px;"></div>
+        </div>
     </div></div>
 
     <div class="catalog-panel" style="margin-bottom:14px;"><div style="padding:14px 16px;">
@@ -2833,7 +2834,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86166; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86167; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
