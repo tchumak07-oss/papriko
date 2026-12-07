@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.164 · 06.12.2026 21:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.165 · 07.12.2026 10:55</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2229,7 +2229,7 @@
   <div id="rb-undelivered" style="display:none;">
     <p class="hint" style="margin:-8px 0 14px;">Список не залежить від фільтра періоду вище — тут завжди всі поточні відправлення НП, які ще не позначені як «Доставлено». Відсортовано від найдовше в дорозі.</p>
     <div class="catalog-panel" style="margin-bottom:2rem;"><div style="padding:14px 16px;">
-      <div class="wh-row-head" style="grid-template-columns:90px 80px 1fr 1fr 130px 1fr 90px;"><div>Відправлено</div><div style="text-align:right;">Днів</div><div>Клієнт</div><div>Місто / відділення</div><div>ТТН</div><div>Статус НП</div><div></div></div>
+      <div class="wh-row-head" style="grid-template-columns:90px 80px 1.2fr 120px 1fr 130px 1fr 90px;"><div>Відправлено</div><div style="text-align:right;">Днів</div><div>Клієнт</div><div>Телефон</div><div>Місто / відділення</div><div>ТТН</div><div>Статус НП</div><div></div></div>
       <div id="reportUndelivered"></div>
     </div></div>
   </div>
@@ -2810,7 +2810,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86164; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86165; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -3227,6 +3227,14 @@ function globalSearchKey(e){
   else if(e.key === 'Enter'){ e.preventDefault(); if(gsResults.length) globalSearchGo(0); }
 }
 
+function orderLinkHtml(o){
+  return `<a href="#" onclick="goToOrder(${o.id});return false;" title="Відкрити замовлення №${o.id}" style="color:inherit;text-decoration:underline dotted;cursor:pointer;">${escapeAttr(o.customer || 'Без імені')}</a>`;
+}
+function phoneLinkHtml(o){
+  const ph = String(o.phone || '').trim(); if(!ph) return '—';
+  const digits = ph.replace(/[^\d+]/g, '');
+  return `<a href="tel:${escapeAttr(digits)}" style="color:inherit;text-decoration:none;">${escapeAttr(ph)}</a>`;
+}
 function goToOrder(id){
   const o = orderById(id);
   if(!o) return;
@@ -15643,10 +15651,11 @@ function renderReports(){
       undeliveredEl.innerHTML = '<div class="comp-empty">Немає неотриманих посилок — усе, що відправлено через Нову Пошту, або ще їде без ТТН, або вже доставлено.</div>';
     } else {
       undeliveredEl.innerHTML = withDays.map(({o, days, sent}) => { const isUp = !o.ttnNumber && !!o.ukrTtnNumber || o.deliveryMethod === 'Укрпошта'; return `
-        <div class="wh-row" style="grid-template-columns:90px 80px 1fr 1fr 130px 1fr 90px;">
+        <div class="wh-row" style="grid-template-columns:90px 80px 1.2fr 120px 1fr 130px 1fr 90px;">
           <div class="hint">${sent||o.date||''}</div>
           <div class="cv" style="text-align:right;font-family:'JetBrains Mono',monospace;color:${days>=5?'var(--danger)':(days>=2?'var(--saffron)':'var(--text-muted)')};">${days}</div>
-          <div>${escapeAttr(o.customer||'Без імені')}</div>
+          <div>${orderLinkHtml(o)}</div>
+          <div class="hint" style="font-family:'JetBrains Mono',monospace;">${phoneLinkHtml(o)}</div>
           <div class="hint">${escapeAttr(isUp ? (o.ukrOfficeDesc || o.ukrCity || o.city || '') : ((o.city||'') + (o.warehouseDesc ? ', '+o.warehouseDesc : '')))}</div>
           <div class="hint" style="font-family:'JetBrains Mono',monospace;">${isUp ? 'УП ' : 'НП '}${escapeAttr(o.ttnNumber || o.ukrTtnNumber || '')}</div>
           <div class="hint">${escapeAttr((isUp ? o.ukrStatusText : o.npStatusText) || 'статус не оновлювався')}</div>
@@ -15685,8 +15694,8 @@ function renderReports(){
           <div class="wh-row" style="grid-template-columns:80px 100px 1fr 1fr 1fr 130px 1fr 160px;">
             <div class="cv" style="text-align:right;font-family:'JetBrains Mono',monospace;color:${dueColor};">${days}</div>
             <div class="hint" style="font-family:'JetBrains Mono',monospace;">${escapeAttr(o.atBranchSince||'—')}</div>
-            <div>${escapeAttr(o.customer||'Без імені')}</div>
-            <div class="hint" style="font-family:'JetBrains Mono',monospace;">${escapeAttr(o.phone||'—')}</div>
+            <div>${orderLinkHtml(o)}</div>
+            <div class="hint" style="font-family:'JetBrains Mono',monospace;">${phoneLinkHtml(o)}</div>
             <div class="hint">${escapeAttr(office||'—')}</div>
             <div class="hint" style="font-family:'JetBrains Mono',monospace;">${escapeAttr(ttn)}</div>
             <div class="hint">${escapeAttr(statusText)}${carrierBadgeHtml(o)}</div>
