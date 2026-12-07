@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.169 · 07.12.2026 16:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.170 · 07.12.2026 22:45</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2146,6 +2146,17 @@
   </div>
 
   <div class="section-title">
+    <span id="rb-repeat-title" style="cursor:pointer;" onclick="toggleReportBlock('rb-repeat')">▸ Повторні покупки (клієнти)</span>
+    <span class="btns"><button class="btn btn-sm" onclick="exportRepeatClientsExcel()">⬇ Excel</button></span>
+  </div>
+  <div id="rb-repeat" style="display:none;">
+    <p class="hint" style="margin:0 0 8px;">Вся історія замовлень, не залежить від періоду вище. Рахуються оплачені або доставлені замовлення, без повернених і скасованих. Клієнт визначається за телефоном, якщо його немає — за іменем.</p>
+    <label style="display:flex;gap:8px;align-items:center;cursor:pointer;margin-bottom:8px;"><input type="checkbox" id="repeatOnly" checked style="width:auto;" onchange="renderRepeatClients()"> Показувати лише клієнтів із 2+ замовленнями</label>
+    <div id="repeatSummary" class="hint" style="margin-bottom:8px;"></div>
+    <div id="reportRepeat" style="margin-bottom:2rem;overflow-x:auto;"></div>
+  </div>
+
+  <div class="section-title">
     <span id="rb-sales-title" style="cursor:pointer;" onclick="toggleReportBlock('rb-sales')">▸ Звіт по продажах за період</span>
     <span class="btns"><button class="btn btn-sm" onclick="exportSalesReportExcel()">⬇ Excel</button></span>
   </div>
@@ -2834,7 +2845,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86169; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86170; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -14477,6 +14488,67 @@ function exportExpenseCategoriesReportExcel(){
   });
 }
 
+/* ---------- повторні покупки: таблиця клієнтів із сортуванням ---------- */
+var repeatSort = {key:'count', dir:-1};
+let lastRepeatRows = [];
+function repeatClientKey(o){
+  const d = String(o.phone||'').replace(/\D/g,'');
+  if(d.length >= 9) return 'p:' + d.slice(-9);
+  return 'n:' + String(o.customer||'Без імені').trim().toLowerCase();
+}
+function repeatSortBy(key){
+  if(repeatSort.key === key) repeatSort.dir = -repeatSort.dir; else repeatSort = {key, dir: (key==='name'||key==='first'?1:-1)};
+  renderRepeatClients();
+}
+function renderRepeatClients(){
+  const el = document.getElementById('reportRepeat'); if(!el) return;
+  const today = todayStr();
+  const m = {};
+  orders.filter(o => isLiveOrder(o) && (o.paid || o.delivered) && o.date).forEach(o => {
+    const k = repeatClientKey(o);
+    const t = m[k] || (m[k] = {name:o.customer||'Без імені', phone:o.phone||'', count:0, total:0, dates:[]});
+    t.count++; t.total += calcOrder(o).total; t.dates.push(String(o.date).slice(0,10));
+    if(o.phone && !t.phone) t.phone = o.phone;
+  });
+  const all = Object.values(m);
+  all.forEach(t => {
+    t.dates.sort();
+    t.first = t.dates[0]; t.last = t.dates[t.dates.length-1];
+    t.avg = t.count ? t.total / t.count : 0;
+    t.interval = t.count > 1 ? Math.round(daysBetween(t.first, t.last) / (t.count - 1)) : null;
+    t.since = daysBetween(t.last, today);
+  });
+  const rep = all.filter(t => t.count >= 2);
+  const repRevenue = rep.reduce((s,t)=>s+t.total,0), allRevenue = all.reduce((s,t)=>s+t.total,0);
+  const sum = document.getElementById('repeatSummary');
+  if(sum) sum.innerHTML = all.length ? `Клієнтів усього: <b>${all.length}</b> · повторних (2+): <b>${rep.length}</b> (${Math.round(rep.length/all.length*100)}%) · їхня частка виручки: <b>${allRevenue ? Math.round(repRevenue/allRevenue*100) : 0}%</b> · замовлень від повторних: <b>${rep.reduce((s,t)=>s+t.count,0)}</b>` : '';
+  const only = document.getElementById('repeatOnly');
+  let rows = (only && only.checked) ? rep : all;
+  const key = repeatSort.key, dir = repeatSort.dir;
+  rows = rows.slice().sort((a,b) => {
+    let x = a[key], y = b[key];
+    if(x == null) x = dir > 0 ? Infinity : -Infinity;
+    if(y == null) y = dir > 0 ? Infinity : -Infinity;
+    if(typeof x === 'string') return x.localeCompare(y, 'uk') * dir;
+    return (x - y) * dir || b.total - a.total;
+  });
+  lastRepeatRows = rows;
+  if(!rows.length){ el.innerHTML = '<div class="comp-empty">Немає даних.</div>'; return; }
+  const th = (k, label, right) => `<th onclick="repeatSortBy('${k}')" style="cursor:pointer;white-space:nowrap;padding:6px 8px;text-align:${right?'right':'left'};">${label}${repeatSort.key===k ? (repeatSort.dir>0?' ▲':' ▼') : ''}</th>`;
+  el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;">
+    <thead><tr style="border-bottom:1px solid var(--border);">${th('name','Клієнт')}<th style="padding:6px 8px;text-align:left;">Телефон</th>${th('count','Замовлень',1)}${th('total','Сума, грн',1)}${th('avg','Середній чек',1)}${th('first','Перша',0)}${th('last','Остання',0)}${th('interval','Інтервал, днів',1)}${th('since','Днів тому',1)}</tr></thead>
+    <tbody>${rows.map(t => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 8px;">${escapeAttr(t.name)}</td><td style="padding:6px 8px;">${escapeAttr(t.phone)}</td><td style="padding:6px 8px;text-align:right;">${t.count}</td><td style="padding:6px 8px;text-align:right;">${fmt(t.total)}</td><td style="padding:6px 8px;text-align:right;">${fmt(t.avg)}</td><td style="padding:6px 8px;">${t.first}</td><td style="padding:6px 8px;">${t.last}</td><td style="padding:6px 8px;text-align:right;">${t.interval==null?'—':t.interval}</td><td style="padding:6px 8px;text-align:right;">${t.since}</td></tr>`).join('')}</tbody></table>`;
+}
+function exportRepeatClientsExcel(){
+  if(!lastRepeatRows.length){ alert('Немає даних для експорту.'); return; }
+  exportStyledExcel({
+    downloadName: 'povtorni_pokupky_klientiv.xlsx',
+    sheetName: 'Повторні покупки',
+    headers: [{header:'Клієнт',width:26},{header:'Телефон',width:16},{header:'Замовлень',width:11},{header:'Сума',width:12},{header:'Середній чек',width:13},{header:'Перша',width:12},{header:'Остання',width:12},{header:'Інтервал, днів',width:14},{header:'Днів тому',width:11}],
+    rows: lastRepeatRows.map(t => [t.name, t.phone, t.count, fmt1(t.total), fmt1(t.avg), t.first, t.last, t.interval==null?'':t.interval, t.since])
+  });
+}
+
 function exportTopClientsReportExcel(){
   if(lastTopClientsRows.length === 0){ alert('Немає даних для експорту за поточним періодом.'); return; }
   exportStyledExcel({
@@ -15588,6 +15660,7 @@ function renderReports(){
   const clientRows = Object.values(clientTotals).sort((a,b) => b.total - a.total);
   const clientMax = Math.max(1, ...clientRows.map(r=>r.total));
   lastTopClientsRows = clientRows; // для експорту в Excel
+  try{ renderRepeatClients(); }catch(e){ console.warn('repeat clients', e); }
   const clientEl = document.getElementById('reportTopClients');
   clientEl.innerHTML = clientRows.length === 0 ? '<div class="comp-empty">Немає оплачених замовлень за цей період.</div>' : clientRows.map(r => `
     <div class="bar-row">
