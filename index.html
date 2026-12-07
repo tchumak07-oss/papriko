@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.167 · 07.12.2026 13:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.169 · 07.12.2026 16:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2834,7 +2834,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86167; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86169; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -13148,6 +13148,8 @@ function archiveCollapsedHtml(o){
         <div class="hint" style="font-family:'JetBrains Mono',monospace;font-size:14px;color:var(--saffron);">${fmt(c.total)} грн</div>
         <div class="kit-collapsed-actions">
           <button class="btn btn-sm" onclick="toggleArchiveEdit(${o.id})">Редагувати</button>
+          <button class="btn btn-sm" onclick="orderDocChoose(${o.id})" title="Накладна клієнту (в т.ч. на юрособу)">🧾 Накладна</button>
+          <button class="btn btn-sm" onclick="waybillFromOrder(${o.id}, 'invoice')" title="Рахунок на оплату">🧮 Рахунок</button>
           <button class="btn btn-sm" onclick="unarchiveOrder(${o.id})">Повернути з архіву</button>
           <button class="btn-ghost" onclick="removeOrder(${o.id})" aria-label="Видалити назавжди">×</button>
         </div>
@@ -13171,6 +13173,9 @@ function archiveExpandedHtml(o){
         </div>
         <div class="order-head-left">
           <button class="btn btn-primary btn-sm" onclick="toggleArchiveEdit(${o.id})">Згорнути</button>
+          <button class="btn btn-sm" onclick="orderDocChoose(${o.id})" title="Накладна клієнту (в т.ч. на юрособу)">🧾 Накладна</button>
+          <button class="btn btn-sm" onclick="waybillFromOrder(${o.id}, 'invoice')" title="Рахунок на оплату">🧮 Рахунок</button>
+          <button class="btn btn-sm" onclick="orderReturnOpen(${o.id})" title="Оформити повернення">↩ Повернення</button>
           <button class="btn btn-sm" onclick="unarchiveOrder(${o.id})">Повернути з архіву</button>
           <button class="btn-ghost" onclick="removeOrder(${o.id})" aria-label="Видалити назавжди">×</button>
         </div>
@@ -16067,10 +16072,59 @@ function ordCopyTtn(btn, ttn){
   try{ navigator.clipboard.writeText(ttn).then(done, () => { prompt('Скопіюйте номер:', ttn); }); }
   catch(e){ prompt('Скопіюйте номер:', ttn); }
 }
+/* ---------- оформлення повернення прямо із замовлення ---------- */
+function orderReturnOpen(id){
+  const o = orderById(id); if(!o) return;
+  if(o.status === 'Повернено'){ alert('Це замовлення вже оформлене як повернення (розділ «Повернення»).'); return; }
+  const old = document.getElementById('orderReturnDlg'); if(old) old.remove();
+  const total = calcOrder(o).total;
+  const canStock = !!o.stockDeducted && (o.items||[]).length > 0 && !o.stockReturned;
+  const d = document.createElement('div');
+  d.id = 'orderReturnDlg';
+  d.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  d.innerHTML = `<div class="catalog-panel" style="max-width:440px;width:100%;"><div style="padding:16px 18px;">
+    <div class="catalog-group-title">↩ Повернення: ${escapeHtml(o.customer||'Без імені')}</div>
+    <p class="hint" style="margin:0 0 10px;">Замовлення №${o.id} · ${fmt(total)} грн. Воно позначиться як «Повернено», вийде зі звітів продажів і перейде в розділ «Повернення».</p>
+    <label>Дата повернення</label><input type="date" id="orRetDate" value="${todayStr()}">
+    <label style="margin-top:8px;display:block;">Причина (необов'язково)</label><input type="text" id="orRetReason" placeholder="напр. відмова, не забрав, брак">
+    ${canStock ? `<label style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer;"><input type="checkbox" id="orRetStock" checked style="width:auto;"> Повернути набори на склад</label>` : ''}
+    ${o.paid ? `<label style="display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer;"><input type="checkbox" id="orRetRefund" checked style="width:auto;"> Кошти повернуто клієнту (${fmt(total)} грн — запис витрати в касу)</label>` : ''}
+    <div class="fb-row" style="margin-top:14px;"><button class="btn btn-primary btn-sm" onclick="orderReturnApply(${o.id})">Оформити повернення</button><button class="btn btn-sm" onclick="document.getElementById('orderReturnDlg').remove()">Скасувати</button></div>
+  </div></div>`;
+  document.body.appendChild(d);
+}
+function orderReturnApply(id){
+  const o = orderById(id); if(!o) return;
+  const g = x => document.getElementById(x);
+  const date = (g('orRetDate') && g('orRetDate').value) || todayStr();
+  const reason = (g('orRetReason') && g('orRetReason').value || '').trim();
+  const doStock = !!(g('orRetStock') && g('orRetStock').checked);
+  const doRefund = !!(g('orRetRefund') && g('orRetRefund').checked);
+  const ref = `Повернення замовлення #${o.id}`;
+  if(doStock){
+    (o.items||[]).forEach(it => {
+      const qty = Math.abs(it.qty); if(!qty || !it.kitId) return;
+      stockMovements.push({id: nextMovementId++, itemType:'kit', itemId: it.kitId, qty: qty, type:'Повернення', note: `Повернення: ${o.customer || '#'+o.id}`, date, ref});
+    });
+    o.stockReturned = true;
+  }
+  if(doRefund){
+    cashTransactions.push({id: nextCashId++, date, type:'Витрата', amount: calcOrder(o).total, category:'Повернення коштів', note: `Повернення коштів: ${o.customer || '#'+o.id}`, source:'return', orderId:o.id});
+  }
+  o.status = 'Повернено';
+  o.returnedManual = true; o.returnDate = date; if(reason) o.returnReason = reason;
+  o.returnKeep = false;
+  o.returnDone = !o.paid || doRefund;
+  const dlg = g('orderReturnDlg'); if(dlg) dlg.remove();
+  renderOrders(); try{ renderReturns(); renderBalances(); renderMovements(); if(typeof renderCash==='function' && document.getElementById('cashTable')) renderCash(); }catch(e){}
+  scheduleSave();
+  showUndoToast('Повернення оформлено — замовлення в розділі «Повернення».', false);
+}
+
 function ordMenu(id, btn){
   const old = document.getElementById('otMenu'); if(old){ old.remove(); }
   const items = [
-    ['Редагувати', `editOrder(${id})`], ['Копіювати', `duplicateOrder(${id})`], ['✉ SMS клієнту', `customSmsOpen(${id})`],
+    ['Редагувати', `editOrder(${id})`], ['Копіювати', `duplicateOrder(${id})`], ['✉ SMS клієнту', `customSmsOpen(${id})`], ['↩ Оформити повернення', `orderReturnOpen(${id})`],
     ...(((orderById(id) || {}).packPhotoN) ? [['📷 Фото ящика', `showPackPhotos(${id})`]] : []),
     ['📊 Excel', `exportSingleOrderExcel(${id})`], ['🧾 Накладна', `orderDocChoose(${id})`], ['🧮 Рахунок', `waybillFromOrder(${id}, 'invoice')`],
     ['Видалити', `removeOrder(${id})`, 'danger']
@@ -16130,6 +16184,7 @@ function orderCollapsedHtml(o, num){
         <div class="kit-collapsed-actions">
           <button class="btn btn-sm" onclick="editOrder(${o.id})">Редагувати</button>
           <button class="btn btn-sm" onclick="duplicateOrder(${o.id})" title="Створити нове замовлення на основі цього">Копіювати</button>
+          <button class="btn btn-sm" onclick="orderReturnOpen(${o.id})" title="Оформити повернення: статус, склад, кошти">↩ Повернення</button>
           <button class="btn btn-sm" onclick="customSmsOpen(${o.id})" title="Надіслати клієнту SMS довільного тексту від імені магазину">✉ SMS</button>
           <button class="btn btn-sm" onclick="exportSingleOrderExcel(${o.id})" title="Вивантажити це замовлення в Excel">📊 Excel</button>
           <button class="btn btn-sm" onclick="orderDocChoose(${o.id})" title="Накладна клієнту з цього замовлення: Excel або PDF">🧾 Накладна</button>
@@ -16208,6 +16263,7 @@ function orderExpandedHtml(o, num){
         <div class="order-head-left">
           <button class="btn btn-primary btn-sm" onclick="saveOrder(${o.id})">Зберегти</button>
           <button class="btn btn-sm" onclick="duplicateOrder(${o.id})" title="Створити нове замовлення на основі цього">Копіювати</button>
+          <button class="btn btn-sm" onclick="orderReturnOpen(${o.id})" title="Оформити повернення: статус, склад, кошти">↩ Повернення</button>
           <button class="btn btn-sm" onclick="customSmsOpen(${o.id})" title="Надіслати клієнту SMS довільного тексту від імені магазину">✉ SMS</button>
           <button class="btn btn-sm" onclick="exportSingleOrderExcel(${o.id})" title="Вивантажити це замовлення в Excel">📊 Excel</button>
           <button class="btn btn-sm" onclick="orderDocChoose(${o.id})" title="Накладна клієнту з цього замовлення: Excel або PDF">🧾 Накладна</button>
