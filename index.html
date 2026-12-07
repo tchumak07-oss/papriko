@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.165 · 07.12.2026 10:55</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.166 · 07.12.2026 11:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -1794,6 +1794,27 @@
         <div class="hint" id="smsStatus" style="margin-top:6px;"></div>
       </div>
       <div class="catalog-group">
+        <div class="catalog-group-title">Viber / SMS розсилка (TurboSMS)</div>
+        <p class="hint" style="margin:0 0 8px;">Viber (з автоматичним SMS, якщо Viber не доставлено). У кабінеті turbosms.ua увімкніть «HTTP API» і створіть ключ. Ключ вводьте лише сюди.</p>
+        <div class="delivery-grid">
+          <div style="grid-column:span 2;"><label>API-токен TurboSMS</label><input type="text" id="tsTokenInput" placeholder="токен з кабінету turbosms.ua"></div>
+          <div><label>Viber-відправник</label><input type="text" id="tsViberSenderInput" placeholder="ім'я з кабінету TurboSMS"></div>
+          <div><label>SMS-відправник (запасний)</label><input type="text" id="tsSmsSenderInput" placeholder="напр. Papriko"></div>
+          <div style="grid-column:span 2;"><label>Проксі-URL (лише якщо браузер блокує запит)</label><input type="text" id="tsProxyInput" placeholder="необов'язково"></div>
+        </div>
+        <div class="fb-row" style="margin-top:8px;"><button class="btn btn-sm" onclick="saveTurboSettings()">Зберегти</button></div>
+        <div class="hint" id="tsStatus" style="margin-top:6px;"></div>
+        <div style="margin-top:12px;border-top:1px solid var(--border,#ddd);padding-top:10px;">
+          <label>Ручна розсилка: номер</label>
+          <input type="text" id="tsPhoneInput" placeholder="напр. 0671231234" style="max-width:260px;">
+          <label style="margin-top:8px;display:block;">Текст повідомлення</label>
+          <textarea class="order-notes" id="tsTextInput" rows="4" oninput="document.getElementById('tsCount').textContent=this.value.length" placeholder="Текст, який отримає клієнт"></textarea>
+          <div class="hint">Символів: <span id="tsCount">0</span></div>
+          <div class="fb-row" style="margin-top:6px;"><button class="btn btn-sm btn-primary" id="tsSendBtn" onclick="turboManualSend()">Надіслати Viber</button></div>
+          <div class="hint" id="tsResult" style="margin-top:6px;"></div>
+        </div>
+      </div>
+      <div class="catalog-group">
         <div class="catalog-group-title">Укрпошта — API (для створення декларацій)</div>
         <p class="hint" style="margin:0 0 8px;">Дані видає ваш менеджер Укрпошти після підписання договору: PRODUCTION BEARER eCom і PROD_COUNTERPARTY TOKEN. Сервер Укрпошти блокує прямі запити з браузера, тому потрібна проміжна Firebase Cloud Function (проксі) — адресу вставте нижче після деплою.</p>
         <div class="delivery-grid">
@@ -2586,7 +2607,7 @@ function archivePre(){ return syncArchives().catch(e => archiveWarn('помил�
 function buildStatePayload(full){
   const payload = {
     catalog, kits, orders: full === true ? orders : mainOrders(), clients, cashTransactions, counterparties, supplierOrder, supplierOrderHistory, npApiKey, ocrApiKey, npSender, tgBotToken, tgChatId, telegramNotificationsEnabled,
-    ukrBearer, ukrToken, ukrProxyUrl, ukrTrackingBearer, ukrSender, smsToken, smsSender, smsTemplate, smsArrivedTemplate, smsBranchReminderTemplate, appSettings, anthropicApiKey,
+    ukrBearer, ukrToken, ukrProxyUrl, ukrTrackingBearer, ukrSender, smsToken, smsSender, tsToken, tsViberSender, tsSmsSender, tsProxyUrl, smsTemplate, smsArrivedTemplate, smsBranchReminderTemplate, appSettings, anthropicApiKey,
     invoices, sellerName, sellerEdrpou, sellerIpn, sellerAddress, sellerBankName, sellerIban, sellerMfo, sellerPhone,
     nextCatalogId, nextKitId, nextOrderId, nextClientId, nextMovementId, nextCashId, receipts, nextReceiptId, nextCounterpartyId, nextSupplierOrderId, nextInvoiceId, nextInvoiceNumber,
     quickOrderKitId, tgProcessedIds, tgLastUpdateId, autoSyncEnabled, autoSyncBaselineDone, ownerPhone, tareTypes, nextTareId,
@@ -2675,6 +2696,7 @@ function applyRemoteData(data){
   ukrTrackingBearer = data.ukrTrackingBearer || '';
   smsToken = data.smsToken || '';
   smsSender = data.smsSender || 'Papriko';
+  tsToken = data.tsToken || ''; tsViberSender = data.tsViberSender || ''; tsSmsSender = data.tsSmsSender || 'Papriko'; tsProxyUrl = data.tsProxyUrl || '';
   smsTemplate = data.smsTemplate || smsTemplate;
   smsArrivedTemplate = data.smsArrivedTemplate || smsArrivedTemplate;
   smsBranchReminderTemplate = data.smsBranchReminderTemplate || smsBranchReminderTemplate;
@@ -2783,6 +2805,7 @@ function applyRemoteData(data){
   if(smsTokenInput) smsTokenInput.value = smsToken;
   const smsSenderInput = document.getElementById('smsSenderInput');
   if(smsSenderInput) smsSenderInput.value = smsSender;
+  [['tsTokenInput',tsToken],['tsViberSenderInput',tsViberSender],['tsSmsSenderInput',tsSmsSender],['tsProxyInput',tsProxyUrl]].forEach(function(x){ const el=document.getElementById(x[0]); if(el) el.value=x[1]; });
   const smsTemplateInput = document.getElementById('smsTemplateInput');
   if(smsTemplateInput) smsTemplateInput.value = smsTemplate;
   const smsArrivedTemplateInput = document.getElementById('smsArrivedTemplateInput');
@@ -2810,7 +2833,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86165; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86166; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -7008,6 +7031,7 @@ function saveAnthropicKey(){
 
 let smsToken = '';
 let smsSender = 'Papriko';
+let tsToken = '', tsViberSender = '', tsSmsSender = 'Papriko', tsProxyUrl = '';
 let smsTemplate = 'Vitayemo! Vashe zamovlennya vidpravleno. TTN: {ttn}. Suma zamovlennya: {sum} grn. Dyakuyemo za pokupku!';
 let smsArrivedTemplate = 'Vasha posylka pributla u viddilennya. TTN: {ttn}. Suma zamovlennya: {sum} grn. Zaberit, bud laska!';
 let appSettings = {autoSmsArrived: false, autoSmsShipped: false, autoSyncTg: false, cb: {}};
@@ -7338,6 +7362,55 @@ function maybeAutoShippedSms(o){
 }
 
 let smsBranchReminderTemplate = 'Вітаємо! Ваша посилка вже {days} дн. чекає у відділенні. Заберіть, будь ласка, найближчим часом. ТТН: {ttn}';
+
+function saveTurboSettings(){
+  tsToken = document.getElementById('tsTokenInput').value.trim();
+  tsViberSender = document.getElementById('tsViberSenderInput').value.trim();
+  tsSmsSender = document.getElementById('tsSmsSenderInput').value.trim();
+  tsProxyUrl = document.getElementById('tsProxyInput').value.trim();
+  document.getElementById('tsStatus').textContent = tsToken ? 'Збережено.' : 'Токен порожній.';
+  scheduleSave();
+}
+
+// Viber з SMS-запасом через TurboSMS. Без таймаутів на відправку (ризик дублів).
+async function turboSendViber(phone, text){
+  if(!tsToken) return {ok:false, error:'TurboSMS не налаштовано (вкажіть токен)'};
+  if(!tsViberSender) return {ok:false, error:'Вкажіть Viber-відправника'};
+  const intl = toIntlPhone(phone);
+  if(intl.length !== 12) return {ok:false, error:'Невірний формат телефону: '+phone};
+  if(!String(text||'').trim()) return {ok:false, error:'Порожній текст'};
+  const body = {recipients:[intl], viber:{sender:tsViberSender, text:String(text), ttl:3600}};
+  if(tsSmsSender) body.sms = {sender:tsSmsSender, text:String(text)};
+  try{
+    const res = await fetch(tsProxyUrl || 'https://api.turbosms.ua/message/send.json', {
+      method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+tsToken},
+      body: JSON.stringify(body)
+    });
+    let data = null;
+    try{ data = await res.json(); }catch(e){}
+    if(!data) return {ok:false, error:'TurboSMS відповів HTTP '+res.status+' без JSON'};
+    if(data.response_code === 0 || data.response_status === 'OK') return {ok:true, result:data.response_result};
+    return {ok:false, error:'TurboSMS: '+(data.response_status||'помилка')+' (код '+data.response_code+')'};
+  }catch(err){
+    return {ok:false, error:'Не вдалося з\'єднатись із TurboSMS (ймовірно CORS — потрібен проксі): '+err.message};
+  }
+}
+
+async function turboManualSend(){
+  const phone = document.getElementById('tsPhoneInput').value.trim();
+  const text = document.getElementById('tsTextInput').value;
+  const out = document.getElementById('tsResult');
+  const btn = document.getElementById('tsSendBtn');
+  if(!phone || !text.trim()){ out.textContent = 'Вкажіть номер і текст.'; return; }
+  if(!confirm('Надіслати Viber на '+phone+'?')) return;
+  btn.disabled = true; out.textContent = 'Надсилаю…';
+  const r = await turboSendViber(phone, text);
+  btn.disabled = false;
+  if(r.ok){
+    out.textContent = '✅ Прийнято TurboSMS' + (Array.isArray(r.result)&&r.result[0]&&r.result[0].message_id ? ' (id '+r.result[0].message_id+')' : '') + '. Статус доставки дивіться в кабінеті.';
+  } else out.textContent = '❌ ' + r.error;
+}
 
 function saveSmsSettings(){
   smsToken = document.getElementById('smsTokenInput').value.trim();
