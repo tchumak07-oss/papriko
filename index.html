@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.172 · 08.12.2026 16:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.173 · 08.12.2026 16:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2862,7 +2862,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86172; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86173; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -20619,17 +20619,20 @@ async function showSiteSkuMap(){
   <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;"><tr style="text-align:left;color:var(--text-muted);"><th style="padding:5px 8px;"></th><th style="padding:5px 8px;">Товар на сайті</th><th style="padding:5px 8px;">Артикул</th><th style="padding:5px 8px;text-align:right;">Ціна</th><th style="padding:5px 8px;">Набір у програмі</th></tr>`;
   rows.forEach((r, i) => {
     const ic = r.state === 'ok' ? '✅' : r.state === 'guess' ? '🟡' : '❌';
-    h += `<tr data-state="${r.state}" id="sskRow${i}"><td style="padding:5px 8px;border-bottom:1px solid var(--border);" id="sskIc${i}" title="${escapeAttr(r.how||'')}">${ic}</td><td style="padding:5px 8px;border-bottom:1px solid var(--border);">${escapeAttr(r.title)}${r.hidden ? ' <span class="hint">(прихований)</span>' : ''}</td><td style="padding:5px 8px;border-bottom:1px solid var(--border);">${escapeAttr(r.article)}</td><td style="padding:5px 8px;border-bottom:1px solid var(--border);text-align:right;">${r.sale}</td><td style="padding:5px 8px;border-bottom:1px solid var(--border);"><select id="sskSel${i}" data-i="${i}" onchange="sskChanged(${i})" style="max-width:340px;"><option value="">— не зіставлено —</option><option value="skip">⛔ Не імпортувати</option>${opts}</select></td></tr>`;
+    h += `<tr data-state="${r.state}" id="sskRow${i}"><td style="padding:5px 8px;border-bottom:1px solid var(--border);" id="sskIc${i}" title="${escapeAttr(r.how||'')}">${ic}</td><td style="padding:5px 8px;border-bottom:1px solid var(--border);">${escapeAttr(r.title)}${r.hidden ? ' <span class="hint">(прихований)</span>' : ''}</td><td style="padding:5px 8px;border-bottom:1px solid var(--border);">${escapeAttr(r.article)}</td><td style="padding:5px 8px;border-bottom:1px solid var(--border);text-align:right;">${r.sale}</td><td style="padding:5px 8px;border-bottom:1px solid var(--border);"><select id="sskSel${i}" data-i="${i}" onchange="sskChanged(${i})" style="max-width:340px;"><option value="">— не зіставлено —</option><option value="new">＋ Створити новий SKU</option><option value="skip">⛔ Не імпортувати</option>${opts}</select></td></tr>`;
   });
-  h += `</table></div><div class="fb-row" style="margin-top:12px;"><button class="btn btn-primary" onclick="sskSave()">Зберегти зіставлення</button></div>`;
+  h += `</table></div><div class="fb-row" style="margin-top:12px;"><button class="btn" onclick="sskNewForAllNone()">＋ Створити SKU для всіх незіставлених</button><button class="btn btn-primary" onclick="sskSave()">Зберегти зіставлення</button></div><p class="hint">Нові SKU створюються при збереженні: назва і ціна беруться з сайту, склад і собівартість заповнюються пізніше. Після збереження можна вивантажити перелік створених в Excel.</p>`;
   body.className = ''; body.innerHTML = h;
   rows.forEach((r, i) => { const sel = document.getElementById('sskSel' + i); if(sel) sel.value = r.sel; });
 }
 function sskChanged(i){
   const r = window._sskRows[i], sel = document.getElementById('sskSel' + i);
   r.sel = sel.value; r.state = r.sel ? 'ok' : 'none';
-  const ic = document.getElementById('sskIc' + i); if(ic) ic.textContent = r.state === 'ok' ? '✅' : '❌';
+  const ic = document.getElementById('sskIc' + i); if(ic) ic.textContent = r.sel === 'new' ? '🆕' : (r.state === 'ok' ? '✅' : '❌');
   const tr = document.getElementById('sskRow' + i); if(tr) tr.dataset.state = r.state;
+}
+function sskNewForAllNone(){
+  (window._sskRows || []).forEach((r, i) => { if(!r.sel){ const sel = document.getElementById('sskSel' + i); if(sel){ sel.value = 'new'; sskChanged(i); } } });
 }
 function sskFilter(){
   const only = document.getElementById('sskOnlyTodo').checked;
@@ -20640,15 +20643,31 @@ function sskSave(){
   const todo = rows.filter(r => !r.sel).length;
   if(todo && !confirm(`Не зіставлено позицій: ${todo}. Їх при імпорті буде запитано окремо. Зберегти?`)) return;
   if(!appSettings.siteKitMap) appSettings.siteKitMap = {};
+  const created = [];
   rows.forEach(r => {
     if(r.sel === 'skip') appSettings.siteKitMap[r.key] = 'skip';
+    else if(r.sel === 'new'){
+      const k = createNewKitFromName(r.title.replace(/ · /g, ' '));
+      k.price = r.sale;
+      appSettings.siteKitMap[r.key] = k.id;
+      created.push([k.sku, k.name, r.sale, r.article, r.title]);
+    }
     else if(r.sel) appSettings.siteKitMap[r.key] = Number(r.sel);
     else delete appSettings.siteKitMap[r.key];
   });
   appSettings.siteStrictMap = !!document.getElementById('sskStrict').checked;
+  if(created.length){ try{ renderKits(); }catch(e){} }
   scheduleSave();
   const el = document.getElementById('sskView'); if(el) el.remove();
-  alert('Збережено. Зіставлено: ' + rows.filter(r => r.sel).length + ' з ' + rows.length + (appSettings.siteStrictMap ? '. Жорсткий режим увімкнено.' : '.'));
+  alert('Збережено. Зіставлено: ' + rows.filter(r => r.sel).length + ' з ' + rows.length + (created.length ? '. Створено нових SKU: ' + created.length : '') + (appSettings.siteStrictMap ? '. Жорсткий режим увімкнено.' : '.'));
+  if(created.length && confirm('Вивантажити перелік ' + created.length + ' створених SKU в Excel?')){
+    exportStyledExcel({
+      downloadName: 'stvoreni_sku_z_saitu_' + todayStr() + '.xlsx',
+      sheetName: 'Створені SKU',
+      headers: [{header:'SKU', width:12}, {header:'Назва набору', width:40}, {header:'Ціна, грн', width:12}, {header:'Артикул на сайті', width:18}, {header:'Товар на сайті', width:44}],
+      rows: created
+    });
+  }
 }
 
 function applySitePrices(){
