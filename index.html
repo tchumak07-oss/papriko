@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.171 · 07.12.2026 23:10</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.172 · 08.12.2026 16:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -1878,6 +1878,7 @@
         <button class="btn btn-sm btn-primary" onclick="saveSiteSyncSettings()">Зберегти</button>
         <button class="btn btn-sm" onclick="runSiteImport(true)">Завантажити зараз</button>
         <button class="btn btn-sm" onclick="showSitePriceSync()">🔄 Порівняти ціни з сайтом</button>
+        <button class="btn btn-sm" onclick="showSiteSkuMap()">🔗 Зіставити SKU сайту з програмою</button>
       </div>
       <div class="hint" id="siteSyncStatus" style="margin-top:6px;"></div>
     </div></div>
@@ -2861,7 +2862,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86171; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86172; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -20572,6 +20573,84 @@ async function showSitePriceSync(){
   body.className = ''; body.innerHTML = h;
   window._spsState = {diff, nomatch};
 }
+/* ---------- явне зіставлення товарів сайту з наборами програми ---------- */
+function siteSkuSuggest(r, rowArticle){
+  const art = normKeepDigits(rowArticle || '');
+  if(art){ const k = kits.find(x => !x.archived && normKeepDigits(x.sku) === art); if(k) return {kit:k, how:'артикул = SKU'}; }
+  const old = appSettings.siteStrictMap; appSettings.siteStrictMap = false;
+  let g = null; try{ g = findKitForSiteItem(r.it); }catch(e){}
+  appSettings.siteStrictMap = old;
+  return (g && g !== 'skip') ? {kit:g, how:'вгадано за назвою'} : null;
+}
+async function showSiteSkuMap(){
+  const old = document.getElementById('sskView'); if(old) old.remove();
+  const box = document.createElement('div'); box.id = 'sskView';
+  box.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:20px;';
+  box.onclick = e => { if(e.target === box) box.remove(); };
+  box.innerHTML = '<div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px;max-width:1100px;width:100%;margin:auto;"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><b style="font-size:16px;">🔗 Зіставлення: товар сайту → набір у програмі</b><button class="btn btn-sm" onclick="document.getElementById(\'sskView\').remove()">✕</button></div><div id="sskBody" class="hint" style="margin-top:10px;">Завантажую каталог сайту…</div></div>';
+  document.body.appendChild(box);
+  const body = document.getElementById('sskBody');
+  let products;
+  try{ products = await siteFetchCatalog(); }
+  catch(e){ body.textContent = 'Не вдалося завантажити каталог сайту: ' + ((e && (e.message || e.code)) || e); return; }
+  const rows = [];
+  products.forEach(pr => (pr.variants || []).forEach(v => {
+    const price = Number(v.price) || 0;
+    const sale = (v.salePrice != null && v.salePrice !== '') ? Number(v.salePrice) : price;
+    const it = {productId: pr.id, variantId: v.id, name: pr.name, variantLabel: v.label || '', variantMeta: v.meta || ''};
+    rows.push({it, key: siteItemKey(it), title: siteItemTitle(it), sale, article: String(v.sku || v.article || pr.article || ''), hidden: !!(pr.hidden || v.hidden)});
+  }));
+  const map = appSettings.siteKitMap || {};
+  const kitList = kits.filter(k => !k.archived).slice().sort((a,b) => String(a.name||'').localeCompare(String(b.name||''), 'uk'));
+  const opts = kitList.map(k => `<option value="${k.id}">${escapeAttr(k.name||'')}${k.sku ? ' · ' + escapeAttr(k.sku) : ''}</option>`).join('');
+  rows.forEach(r => {
+    const m = map[r.key];
+    if(m === 'skip'){ r.sel = 'skip'; r.state = 'ok'; return; }
+    if(m != null && kits.find(x => x.id === m && !x.archived)){ r.sel = String(m); r.state = 'ok'; return; }
+    const sg = siteSkuSuggest(r, r.article);
+    if(sg){ r.sel = String(sg.kit.id); r.state = 'guess'; r.how = sg.how; } else { r.sel = ''; r.state = 'none'; }
+  });
+  window._sskRows = rows;
+  const cnt = st => rows.filter(r => r.state === st).length;
+  let h = `<div style="margin-bottom:8px;">Позицій на сайті: <b>${rows.length}</b> · зіставлено явно: <b>${cnt('ok')}</b> · лише припущення: <b style="color:var(--saffron)">${cnt('guess')}</b> · не зіставлено: <b style="color:#e06666">${cnt('none')}</b></div>
+  <p class="hint" style="margin:0 0 8px;">Для кожної позиції сайту оберіть набір програми. Жовті — програма лише припускає (за артикулом чи назвою), підтвердіть або виправте. «Не імпортувати» — позиція ігнорується при завантаженні замовлень.</p>
+  <label style="display:flex;gap:8px;align-items:center;cursor:pointer;margin-bottom:6px;"><input type="checkbox" id="sskOnlyTodo" style="width:auto;" onchange="sskFilter()"> Показати лише ті, що потребують уваги</label>
+  <label style="display:flex;gap:8px;align-items:center;cursor:pointer;margin-bottom:10px;"><input type="checkbox" id="sskStrict" style="width:auto;" ${appSettings.siteStrictMap ? 'checked' : ''}> Імпортувати лише за цим зіставленням, без вгадування за назвою (рекомендовано; невідомі позиції покажуть вікно вибору)</label>
+  <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;"><tr style="text-align:left;color:var(--text-muted);"><th style="padding:5px 8px;"></th><th style="padding:5px 8px;">Товар на сайті</th><th style="padding:5px 8px;">Артикул</th><th style="padding:5px 8px;text-align:right;">Ціна</th><th style="padding:5px 8px;">Набір у програмі</th></tr>`;
+  rows.forEach((r, i) => {
+    const ic = r.state === 'ok' ? '✅' : r.state === 'guess' ? '🟡' : '❌';
+    h += `<tr data-state="${r.state}" id="sskRow${i}"><td style="padding:5px 8px;border-bottom:1px solid var(--border);" id="sskIc${i}" title="${escapeAttr(r.how||'')}">${ic}</td><td style="padding:5px 8px;border-bottom:1px solid var(--border);">${escapeAttr(r.title)}${r.hidden ? ' <span class="hint">(прихований)</span>' : ''}</td><td style="padding:5px 8px;border-bottom:1px solid var(--border);">${escapeAttr(r.article)}</td><td style="padding:5px 8px;border-bottom:1px solid var(--border);text-align:right;">${r.sale}</td><td style="padding:5px 8px;border-bottom:1px solid var(--border);"><select id="sskSel${i}" data-i="${i}" onchange="sskChanged(${i})" style="max-width:340px;"><option value="">— не зіставлено —</option><option value="skip">⛔ Не імпортувати</option>${opts}</select></td></tr>`;
+  });
+  h += `</table></div><div class="fb-row" style="margin-top:12px;"><button class="btn btn-primary" onclick="sskSave()">Зберегти зіставлення</button></div>`;
+  body.className = ''; body.innerHTML = h;
+  rows.forEach((r, i) => { const sel = document.getElementById('sskSel' + i); if(sel) sel.value = r.sel; });
+}
+function sskChanged(i){
+  const r = window._sskRows[i], sel = document.getElementById('sskSel' + i);
+  r.sel = sel.value; r.state = r.sel ? 'ok' : 'none';
+  const ic = document.getElementById('sskIc' + i); if(ic) ic.textContent = r.state === 'ok' ? '✅' : '❌';
+  const tr = document.getElementById('sskRow' + i); if(tr) tr.dataset.state = r.state;
+}
+function sskFilter(){
+  const only = document.getElementById('sskOnlyTodo').checked;
+  (window._sskRows || []).forEach((r, i) => { const tr = document.getElementById('sskRow' + i); if(tr) tr.style.display = (only && r.state === 'ok') ? 'none' : ''; });
+}
+function sskSave(){
+  const rows = window._sskRows || [];
+  const todo = rows.filter(r => !r.sel).length;
+  if(todo && !confirm(`Не зіставлено позицій: ${todo}. Їх при імпорті буде запитано окремо. Зберегти?`)) return;
+  if(!appSettings.siteKitMap) appSettings.siteKitMap = {};
+  rows.forEach(r => {
+    if(r.sel === 'skip') appSettings.siteKitMap[r.key] = 'skip';
+    else if(r.sel) appSettings.siteKitMap[r.key] = Number(r.sel);
+    else delete appSettings.siteKitMap[r.key];
+  });
+  appSettings.siteStrictMap = !!document.getElementById('sskStrict').checked;
+  scheduleSave();
+  const el = document.getElementById('sskView'); if(el) el.remove();
+  alert('Збережено. Зіставлено: ' + rows.filter(r => r.sel).length + ' з ' + rows.length + (appSettings.siteStrictMap ? '. Жорсткий режим увімкнено.' : '.'));
+}
+
 function applySitePrices(){
   const st = window._spsState; if(!st) return;
   const sel = [...document.querySelectorAll('.spsChk')].filter(c => c.checked).map(c => st.diff[+c.dataset.i]).filter(Boolean);
@@ -20626,6 +20705,7 @@ function findKitForSiteItem(it){
   const mapped = map[siteItemKey(it)];
   if(mapped === 'skip') return 'skip';
   if(mapped != null){ const k = kits.find(x => x.id === mapped && !x.archived); if(k) return k; }
+  if(appSettings.siteStrictMap) return null; // жорсткий режим: лише явне зіставлення, без вгадування за назвою
   const labels = packLabelsFromCell([it.variantLabel, it.variantMeta].filter(Boolean).join(' '));
   return findKitForItem({token: String(it.name || '').trim(), labels, createName: siteItemTitle(it)}) || null;
 }
