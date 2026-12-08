@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.179 · 09.12.2026 00:15</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.181 · 09.12.2026 00:55</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2878,7 +2878,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86179; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86181; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -4507,6 +4507,95 @@ function lnkApply(){
   alert(`Спеція додана до складу у товарів: ${n}.` + (nt ? ` Тару додано: ${nt}.` : '') + (ng ? ` Групу тари задано: ${ng}.` : '') + (noTare ? ` Без тари: ${noTare} — додай її вручну.` : '') + ' Звіт «нульова собівартість» покаже, що ще не заповнено.');
 }
 
+/* ---------- швидке редагування складу прямо у звіті «Собівартість: що не заповнено» ---------- */
+function zcToggleEd(kitId){
+  const box = document.getElementById('zcEd' + kitId); if(!box) return;
+  if(box.dataset.open === '1'){ box.dataset.open = ''; box.innerHTML = ''; return; }
+  box.dataset.open = '1'; zcDrawEd(kitId);
+}
+function zcDrawEd(kitId){
+  const box = document.getElementById('zcEd' + kitId), k = kitById(kitId); if(!box || !k) return;
+  const unit = kitUnitCost(kitId, new Set());
+  const comps = (k.components || []).map(c => {
+    const isKit = (c.refType || 'catalog') === 'kit';
+    const it = isKit ? kitById(c.catalogId) : catalogItem(c.catalogId);
+    const nm = it ? it.name : '(видалено)';
+    const un = isKit ? 'шт' : (it && it.unit || '');
+    const cst = it ? (isKit ? kitUnitCost(it.id, new Set()) : Number(it.cost) || 0) : 0;
+    return `<div style="display:grid;grid-template-columns:1fr 100px 60px 90px 30px;gap:8px;align-items:center;padding:3px 0;font-size:13px;"><div>${escapeAttr(nm)}${cst > 0 ? '' : ' <span style="color:#e06666">· без собівартості</span>'}</div><input type="number" step="any" min="0" value="${c.amount}" style="margin:0;" onchange="zcCompAmt(${kitId},${c.catalogId},'${c.refType || 'catalog'}',this.value)"><div class="hint">${escapeAttr(un)}</div><div class="hint">${cst > 0 ? fmt1(cst) + ' грн' : '—'}</div><button class="btn btn-sm" type="button" title="Прибрати" onclick="zcCompDel(${kitId},${c.catalogId},'${c.refType || 'catalog'}')">×</button></div>`;
+  }).join('');
+  const opts = catalog.filter(c => !c.archived).slice().sort((a,b) => String(a.name||'').localeCompare(String(b.name||''), 'uk')).map(c => `<option value="${escapeAttr(c.name)}">${escapeAttr((c.category||'') + ' · ' + (c.unit||''))}</option>`).join('')
+    + kits.filter(x => !x.archived && x.id !== kitId).map(x => `<option value="${escapeAttr('Набір: ' + x.name)}">набір</option>`).join('');
+  box.innerHTML = `<div style="margin:4px 0 10px;padding:10px 12px;background:var(--surface-2,rgba(255,255,255,.04));border:1px solid var(--border-soft,#3a2e24);border-radius:8px;">
+    <div class="hint" style="margin-bottom:6px;">Собівартість зараз: <b>${fmt1(unit)} грн</b> за 1 шт</div>
+    ${comps || '<div class="hint">Склад порожній.</div>'}
+    <div style="display:grid;grid-template-columns:1fr 100px auto;gap:8px;margin-top:8px;align-items:center;"><input type="text" id="zcCompName${kitId}" list="zcCompList${kitId}" placeholder="почніть вводити назву компонента…" style="margin:0;"><datalist id="zcCompList${kitId}">${opts}</datalist><input type="number" step="any" min="0" id="zcCompAmt${kitId}" placeholder="к-сть" style="margin:0;"><button class="btn btn-sm btn-primary" type="button" onclick="zcAddComp(${kitId})">Додати</button></div>
+    <div class="hint" id="zcCompMsg${kitId}" style="margin-top:4px;"></div>
+    <div class="hint" style="margin-top:8px;">Немає в довіднику? Створіть новий компонент:</div>
+    <div style="display:grid;grid-template-columns:1fr 110px 70px 110px 100px auto;gap:6px;margin-top:4px;align-items:center;">
+      <input type="text" id="zcNewName${kitId}" placeholder="назва" style="margin:0;">
+      <select id="zcNewCat${kitId}" style="margin:0;"><option>Спеція</option><option>Упаковка</option><option>Інше</option></select>
+      <input type="text" id="zcNewUnit${kitId}" placeholder="од." value="г" style="margin:0;">
+      <input type="number" step="any" min="0" id="zcNewCost${kitId}" placeholder="грн за 1 од." style="margin:0;">
+      <input type="number" step="any" min="0" id="zcNewAmt${kitId}" placeholder="к-сть у наборі" style="margin:0;">
+      <button class="btn btn-sm" type="button" onclick="zcCreateComp(${kitId})">Створити й додати</button>
+    </div></div>`;
+}
+function zcAfterChange(kitId){
+  scheduleSave();
+  try{ renderKits(); renderSummary(); renderChart(); }catch(e){}
+  zcDrawEd(kitId);
+}
+function zcCreateComp(kitId){
+  const k = kitById(kitId); if(!k) return;
+  const g = n => document.getElementById(n + kitId);
+  const name = g('zcNewName').value.trim(), msg = g('zcCompMsg');
+  if(!name){ msg.textContent = 'Впишіть назву нового компонента.'; return; }
+  if(catalog.some(c => !c.archived && String(c.name||'').trim().toLowerCase() === name.toLowerCase())){ msg.textContent = 'Така позиція вже є в довіднику — оберіть її зі списку вище.'; return; }
+  const cost = parseFloat(String(g('zcNewCost').value).replace(',', '.'));
+  if(!(cost > 0)){ msg.textContent = 'Вкажіть собівартість за 1 одиницю (більше нуля).'; return; }
+  const unit = g('zcNewUnit').value.trim() || 'шт';
+  let amount = parseFloat(g('zcNewAmt').value) || 0;
+  if(amount <= 0){
+    if(/^(шт|штук)/i.test(unit)) amount = 1;
+    else { msg.textContent = 'Вкажіть кількість у наборі.'; g('zcNewAmt').focus(); return; }
+  }
+  const id = nextCatalogId++;
+  catalog.push({id, name, category: g('zcNewCat').value, unit, cost});
+  k.components.push({catalogId: id, refType: 'catalog', amount});
+  try{ renderCatalog(); }catch(e){}
+  zcAfterChange(kitId);
+}
+function zcAddComp(kitId){
+  const k = kitById(kitId); if(!k) return;
+  const nameEl = document.getElementById('zcCompName' + kitId), amtEl = document.getElementById('zcCompAmt' + kitId), msg = document.getElementById('zcCompMsg' + kitId);
+  const raw = nameEl.value.trim(); if(!raw){ msg.textContent = 'Оберіть компонент зі списку.'; return; }
+  let refType = 'catalog', id, it;
+  if(raw.startsWith('Набір: ')){ it = kits.find(x => !x.archived && 'Набір: ' + x.name === raw); refType = 'kit'; }
+  else it = catalog.find(c => !c.archived && c.name === raw);
+  if(!it){ msg.textContent = 'Такого компонента немає — оберіть зі списку підказок.'; return; }
+  id = it.id;
+  if(refType === 'kit' && (id === kitId || dependsOnKit(id, kitId))){ msg.textContent = 'Не можна: це створить циклічне посилання.'; return; }
+  let amount = parseFloat(amtEl.value) || 0;
+  if(amount <= 0){
+    if(refType === 'kit' || /^(шт|штук)/i.test(String(it.unit || ''))) amount = 1;
+    else { msg.textContent = 'Вкажіть кількість.'; amtEl.focus(); return; }
+  }
+  const ex = k.components.find(c => c.catalogId === id && (c.refType || 'catalog') === refType);
+  if(ex) ex.amount += amount; else k.components.push({catalogId: id, refType, amount});
+  zcAfterChange(kitId);
+}
+function zcCompAmt(kitId, catalogId, refType, v){
+  const k = kitById(kitId); if(!k) return;
+  const c = k.components.find(x => x.catalogId === catalogId && (x.refType || 'catalog') === refType); if(!c) return;
+  c.amount = parseFloat(v) || 0; zcAfterChange(kitId);
+}
+function zcCompDel(kitId, catalogId, refType){
+  const k = kitById(kitId); if(!k) return;
+  k.components = k.components.filter(x => !(x.catalogId === catalogId && (x.refType || 'catalog') === refType));
+  zcAfterChange(kitId);
+}
+
 function zcSave(kind, id, inp){
   const v = parseFloat(String(inp.value).replace(',', '.')) || 0;
   if(kind === 'cat') updateCatalog(id, 'cost', v); else updateKitField(id, 'costManual', v);
@@ -4554,8 +4643,8 @@ function zeroCostReport(){
     else { items.sort((a, b) => uk(a.name, b.name)); }
     const parts = [];
     if(showKits){
-      parts.push(sec('Товари з нульовою собівартістю', zero, x => row(x.k.name + (x.k.sku ? ' · ' + x.k.sku : ''), 'ціна ' + fmt1(x.k.price||0), x.reason, zcInp('kit', x.k.id, 'собів. 1 шт, грн')), 'Таких немає ✓'));
-      parts.push(sec('Товари з неповною собівартістю', partial, x => row(x.k.name + (x.k.sku ? ' · ' + x.k.sku : ''), 'собів. ' + fmt1(x.unit), x.reason), 'Таких немає ✓'));
+      parts.push(sec('Товари з нульовою собівартістю', zero, x => row(x.k.name + (x.k.sku ? ' · ' + x.k.sku : ''), 'ціна ' + fmt1(x.k.price||0), x.reason, zcInp('kit', x.k.id, 'собів. 1 шт, грн') + `<button class="btn btn-sm" type="button" style="margin-top:4px;" onclick="zcToggleEd(${x.k.id})">＋ Склад</button>`) + `<div id="zcEd${x.k.id}"></div>`, 'Таких немає ✓'));
+      parts.push(sec('Товари з неповною собівартістю', partial, x => row(x.k.name + (x.k.sku ? ' · ' + x.k.sku : ''), 'собів. ' + fmt1(x.unit), x.reason, `<button class="btn btn-sm" type="button" onclick="zcToggleEd(${x.k.id})">＋ Склад</button>`) + `<div id="zcEd${x.k.id}"></div>`, 'Таких немає ✓'));
     }
     if(zcFilter !== 'kits') parts.push(sec('Позиції довідника без собівартості', items, c => row(c.name, c.category || '', 'од.: ' + (c.unit || ''), zcUnit(c)), 'Таких немає ✓'));
     return parts.join('');
