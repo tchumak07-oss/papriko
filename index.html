@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.181 · 09.12.2026 00:55</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.183 · 09.12.2026 01:50</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2878,7 +2878,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86181; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86183; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -4596,6 +4596,80 @@ function zcCompDel(kitId, catalogId, refType){
   zcAfterChange(kitId);
 }
 
+/* ---------- імпорт складу наборів з Excel (лист «Склад»: SKU | Набір | Компонент | Кількість | Од. кількості) ---------- */
+function impNorm(x){ return String(x == null ? '' : x).trim().toLowerCase().replace(/\s+/g, ' '); }
+function impBuildPlan(rows, replace){
+  const kitBySku = new Map(); kits.forEach(k => { if(k.sku) kitBySku.set(impNorm(k.sku), k); });
+  const catByName = new Map(); catalog.filter(c => !c.archived).forEach(c => catByName.set(impNorm(c.name), c));
+  const groups = new Map();
+  rows.forEach(r => { const sku = impNorm(r.sku); if(!sku) return; if(!groups.has(sku)) groups.set(sku, []); groups.get(sku).push(r); });
+  const plan = {apply: [], skipped: [], missingKits: [], missingComps: new Set(), badUnits: [], overPrice: []};
+  groups.forEach((list, sku) => {
+    const k = kitBySku.get(sku);
+    if(!k){ plan.missingKits.push(list[0].sku); return; }
+    if(Number(k.costManual) > 0){ plan.skipped.push([k, 'собівартість задана вручну']); return; }
+    if(!replace && (k.components || []).length){ plan.skipped.push([k, 'склад уже заповнено']); return; }
+    const comps = []; let bad = false;
+    list.forEach(r => {
+      const c = catByName.get(impNorm(r.comp));
+      if(!c){ plan.missingComps.add(String(r.comp).trim()); bad = true; return; }
+      const q = parseFloat(String(r.qty).replace(',', '.')); if(!(q > 0)){ bad = true; return; }
+      const qu = impNorm(r.qunit), cu = impNorm(c.unit);
+      let amount;
+      if(qu === 'шт' || qu === ''){ amount = q; }
+      else if(qu === cu){ amount = q; }
+      else if(qu === 'г' && cu === 'кг'){ amount = q / 1000; }
+      else if(qu === 'кг' && cu === 'г'){ amount = q * 1000; }
+      else { plan.badUnits.push(`${k.sku}: ${c.name} (${qu} → ${cu})`); bad = true; return; }
+      comps.push({catalogId: c.id, refType: 'catalog', amount: Math.round(amount * 100000) / 100000});
+    });
+    if(bad){ plan.skipped.push([k, 'є помилки в рядках цього набору']); return; }
+    const cost = comps.reduce((sm, cp) => sm + (catalogItem(cp.catalogId).cost || 0) * cp.amount, 0) + (k.logistics || 0) + (k.marketing || 0);
+    plan.apply.push({k, comps, cost});
+    if(Number(k.price) > 0 && cost > Number(k.price)) plan.overPrice.push(`${k.sku} ${k.name}: собівартість ${fmt1(cost)} > ціни ${fmt1(k.price)}`);
+  });
+  return plan;
+}
+async function impStockFromFile(file){
+  let rows = [];
+  try{
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer());
+    const ws = wb.getWorksheet('Склад') || wb.worksheets[0];
+    ws.eachRow((row, i) => { if(i === 1) return; const v = n => { const c = row.getCell(n).value; return (c && typeof c === 'object' && c.result !== undefined) ? c.result : c; }; rows.push({sku: v(1), name: v(2), comp: v(3), qty: v(4), qunit: v(5)}); });
+  }catch(e){ alert('Не вдалося прочитати файл: ' + e.message); return; }
+  impShowPreview(rows);
+}
+function impShowPreview(rows){
+  const old = document.getElementById('impStockModal'); if(old) old.remove();
+  const ov = document.createElement('div'); ov.id = 'impStockModal';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:10000;display:flex;align-items:center;justify-content:center;padding:12px;';
+  const draw = () => {
+    const replace = !!(document.getElementById('impReplace') && document.getElementById('impReplace').checked);
+    const plan = impBuildPlan(rows, replace); window._impPlan = plan;
+    const list = (arr, max) => arr.slice(0, max || 12).map(x => escapeAttr(String(x))).join('<br>') + (arr.length > (max || 12) ? `<br>… ще ${arr.length - (max || 12)}` : '');
+    ov.innerHTML = `<div style="background:var(--surface,#251d16);color:var(--text,#f1e7da);border:1px solid var(--border-soft,#3a2e24);border-radius:12px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:18px;">
+      <div style="font-size:18px;font-weight:700;margin-bottom:8px;">Імпорт складу: попередній перегляд</div>
+      <div>Буде заповнено наборів: <b>${plan.apply.length}</b></div>
+      ${plan.skipped.length ? `<div class="hint" style="margin-top:6px;">Пропущено (${plan.skipped.length}):<br>${list(plan.skipped.map(x => x[0].sku + ' ' + x[0].name + ' — ' + x[1]))}</div>` : ''}
+      ${plan.missingKits.length ? `<div style="margin-top:6px;color:#e0a066;">SKU не знайдено в програмі (${plan.missingKits.length}):<br>${list(plan.missingKits)}</div>` : ''}
+      ${plan.missingComps.size ? `<div style="margin-top:6px;color:#e06666;">Компонентів немає в довіднику (${plan.missingComps.size}) — набори з ними пропущено:<br>${list([...plan.missingComps])}</div>` : ''}
+      ${plan.badUnits.length ? `<div style="margin-top:6px;color:#e06666;">Не збігаються одиниці:<br>${list(plan.badUnits)}</div>` : ''}
+      ${plan.overPrice.length ? `<div style="margin-top:6px;color:#e0a066;">⚠ Собівартість вища за ціну (перевірте довідник/вагу):<br>${list(plan.overPrice, 15)}</div>` : ''}
+      <label style="display:flex;gap:8px;align-items:center;margin-top:12px;cursor:pointer;"><input type="checkbox" id="impReplace" style="width:auto;" ${replace ? 'checked' : ''}> Замінити вже заповнений склад (за замовчуванням такі набори пропускаються)</label>
+      <div class="fb-row" style="margin-top:14px;"><button class="btn btn-primary" id="impGo" ${plan.apply.length ? '' : 'disabled'}>Застосувати</button><button class="btn" id="impCancel">Скасувати</button></div></div>`;
+    ov.querySelector('#impReplace').onchange = draw;
+    ov.querySelector('#impCancel').onclick = () => ov.remove();
+    ov.querySelector('#impGo').onclick = () => {
+      const pl = window._impPlan; if(!pl || !pl.apply.length) return;
+      pl.apply.forEach(a => { a.k.components = a.comps; });
+      scheduleSave(); try{ renderKits(); renderSummary(); renderChart(); }catch(e){}
+      ov.remove(); const zc = document.getElementById('zeroCostModal'); if(zc) zc.remove();
+      alert(`Склад заповнено у ${pl.apply.length} наборів. Звіт «Собівартість: що не заповнено» відкрийте знову, щоб побачити залишок.`);
+    };
+  };
+  document.body.appendChild(ov); draw();
+}
+
 function zcSave(kind, id, inp){
   const v = parseFloat(String(inp.value).replace(',', '.')) || 0;
   if(kind === 'cat') updateCatalog(id, 'cost', v); else updateKitField(id, 'costManual', v);
@@ -4661,7 +4735,7 @@ function zeroCostReport(){
     </div>
     <div id="zcBody" style="padding:0 18px 12px;overflow:auto;flex:1;"></div>
     <div style="padding:12px 18px;display:flex;gap:10px;justify-content:flex-end;border-top:1px solid var(--border-soft,#3a2e24);">
-      <button class="btn" type="button" id="zcXls">📥 Excel</button>
+      <button class="btn" type="button" id="zcImp" title="Завантажити склад наборів із Excel-файлу (лист «Склад»)">📤 Імпорт складу з Excel</button><input type="file" id="zcImpFile" accept=".xlsx" style="display:none;"><button class="btn" type="button" id="zcXls">📥 Excel</button>
       <button class="btn btn-primary" type="button" id="zcClose">Закрити</button>
     </div></div>`;
   document.body.appendChild(ov);
@@ -4675,6 +4749,8 @@ function zeroCostReport(){
   draw();
   ov.querySelector('#zcClose').onclick = () => ov.remove();
   ov.addEventListener('click', e => { if(e.target === ov) ov.remove(); });
+  ov.querySelector('#zcImp').onclick = () => ov.querySelector('#zcImpFile').click();
+  ov.querySelector('#zcImpFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if(f) await impStockFromFile(f); };
   ov.querySelector('#zcXls').onclick = async () => {
     const wb = new ExcelJS.Workbook();
     if(zcMode === 'filled'){
@@ -5489,6 +5565,13 @@ function kitsTableHtml(list){
   </table></div>`;
 }
 
+// поле «собівартість» прямо в картці — лише для наборів без складу (або з уже заданою вручну собівартістю),
+// щоб не перекривати собівартість, яка рахується зі складу
+function kitQuickCostInput(k){
+  const manual = Number(k.costManual) > 0;
+  if((k.components || []).length && !manual) return '';
+  return `<input type="number" step="0.01" min="0" class="qe-price" value="${manual ? k.costManual : ''}" placeholder="собів." onchange="quickKitEdit(${k.id},'costManual',this.value)" title="Собівартість 1 шт, грн (для позицій без складу)">`;
+}
 function kitCollapsedHtml(k){
   return `
     <div class="kit-card kit-card-collapsed" data-kit="${k.id}">
@@ -5499,6 +5582,7 @@ function kitCollapsedHtml(k){
         </div>
         <select style="width:150px;" onchange="quickKitTare(${k.id}, this.value)" title="Тара">${tareSelectOptions(k.tareId)}</select>
         <input type="number" step="0.1" class="qe-price" value="${k.price||''}" placeholder="ціна" onchange="quickKitEdit(${k.id},'price',this.value)" title="Ціна продажу/од, грн">
+        ${kitQuickCostInput(k)}
         <div class="kit-stats" id="kit-stats-${k.id}"></div>
         <div class="kit-collapsed-actions">
           <button class="btn btn-sm" onclick="editKit(${k.id})">Редагувати</button>
@@ -6101,6 +6185,7 @@ function renderEditList(){
       </div>
       <select style="width:160px;" onchange="quickKitTare(${k.id}, this.value)" title="Тара">${tareSelectOptions(k.tareId)}</select>
       <input type="number" step="0.1" class="qe-price" value="${k.price||''}" placeholder="ціна" onchange="quickKitEdit(${k.id},'price',this.value)" title="Ціна продажу/од, грн">
+        ${kitQuickCostInput(k)}
       <button class="btn btn-sm" onclick="jumpToEditKit(${k.id})">Редагувати</button>
     </div>
   `).join('');
@@ -6115,6 +6200,8 @@ function quickKitEdit(id, field, value){
     if(v) k.name = v;
   } else if(field === 'price'){
     k.price = parseFloat(String(value).replace(',', '.')) || 0;
+  } else if(field === 'costManual'){
+    k.costManual = parseFloat(String(value).replace(',', '.')) || 0;
   }
   renderKits();
   renderSummary();
