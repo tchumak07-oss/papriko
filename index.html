@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.175 · 08.12.2026 17:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.176 · 08.12.2026 23:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2172,6 +2172,20 @@
   </div>
 
   <div class="section-title">
+    <span id="rb-costord-title" style="cursor:pointer;" onclick="toggleReportBlock('rb-costord');renderCostOrders()">▸ 🧮 Собівартість замовлень за порогом</span>
+    <span class="btns"><button class="btn btn-sm" onclick="exportCostOrdersExcel()">⬇ Excel</button></span>
+  </div>
+  <div id="rb-costord" style="display:none;">
+    <p class="hint" style="margin:0 0 8px;">Замовлення за період, вибраний вище, без скасованих і повернених. Покажуться ті, де собівартість (і сума, якщо задано) не менші за вказані значення.</p>
+    <div class="delivery-grid" style="margin-bottom:8px;">
+      <div><label>Собівартість замовлення від, грн</label><input type="number" id="costOrdMin" value="500" min="0" step="any" oninput="renderCostOrders()"></div>
+      <div><label>Сума замовлення від, грн (необов'язково)</label><input type="number" id="costOrdSumMin" min="0" step="any" oninput="renderCostOrders()"></div>
+    </div>
+    <div id="costOrdSummary" class="hint" style="margin-bottom:8px;"></div>
+    <div id="costOrdList" style="margin-bottom:2rem;overflow-x:auto;"></div>
+  </div>
+
+  <div class="section-title">
     <span id="rb-sales-title" style="cursor:pointer;" onclick="toggleReportBlock('rb-sales')">▸ Звіт по продажах за період</span>
     <span class="btns"><button class="btn btn-sm" onclick="exportSalesReportExcel()">⬇ Excel</button></span>
   </div>
@@ -2862,7 +2876,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86175; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86176; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -14568,6 +14582,41 @@ function exportRepeatClientsExcel(){
   });
 }
 
+/* ---------- замовлення з собівартістю вище порога ---------- */
+let lastCostOrdRows = [];
+function renderCostOrders(){
+  const el = document.getElementById('costOrdList'); if(!el) return;
+  const minCost = parseFloat(document.getElementById('costOrdMin').value);
+  const minSumRaw = document.getElementById('costOrdSumMin').value;
+  const minSum = minSumRaw === '' ? null : parseFloat(minSumRaw);
+  const thr = isNaN(minCost) ? 0 : minCost;
+  const rows = [];
+  orders.forEach(o => {
+    if(!isLiveOrder(o) || !o.date || !inReportRange(String(o.date).slice(0,10))) return;
+    const cost = orderCostOf(o), sum = calcOrder(o).total;
+    if(cost < thr) return;
+    if(minSum != null && !isNaN(minSum) && sum < minSum) return;
+    rows.push({id:o.id, date:String(o.date).slice(0,10), customer:o.customer||'Без імені', phone:o.phone||'', sum, cost, profit:sum-cost, margin: sum ? (sum-cost)/sum*100 : 0});
+  });
+  rows.sort((a,b) => b.cost - a.cost);
+  lastCostOrdRows = rows;
+  const tc = rows.reduce((s,r)=>s+r.cost,0), ts = rows.reduce((s,r)=>s+r.sum,0);
+  const sm = document.getElementById('costOrdSummary');
+  if(sm) sm.innerHTML = rows.length ? `Замовлень: <b>${rows.length}</b> · загальна собівартість: <b>${fmt(tc)}</b> грн · сума замовлень: <b>${fmt(ts)}</b> грн · прибуток: <b>${fmt(ts-tc)}</b> грн` : '';
+  if(!rows.length){ el.innerHTML = '<div class="comp-empty">Немає замовлень за цими умовами.</div>'; return; }
+  const td = 'style="padding:6px 8px;"', tr = 'style="padding:6px 8px;text-align:right;"';
+  el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);text-align:left;"><th ${td}>№</th><th ${td}>Дата</th><th ${td}>Клієнт</th><th ${tr}>Сума, грн</th><th ${tr}>Собівартість, грн</th><th ${tr}>Прибуток, грн</th><th ${tr}>Маржа</th></tr></thead><tbody>${rows.map(r => `<tr style="border-bottom:1px solid var(--border);"><td ${td}><a href="#" onclick="goToOrder(${r.id});return false;" style="color:inherit;text-decoration:underline dotted;">${r.id}</a></td><td ${td}>${r.date}</td><td ${td}>${escapeAttr(r.customer)}</td><td ${tr}>${fmt(r.sum)}</td><td ${tr}>${fmt(r.cost)}</td><td ${tr}>${fmt(r.profit)}</td><td ${tr}>${Math.round(r.margin)}%</td></tr>`).join('')}</tbody></table>`;
+}
+function exportCostOrdersExcel(){
+  if(!lastCostOrdRows.length){ alert('Немає даних для експорту.'); return; }
+  exportStyledExcel({
+    downloadName: 'zamovlennya_za_sobivartistyu.xlsx',
+    sheetName: 'Собівартість',
+    headers: [{header:'№',width:8},{header:'Дата',width:12},{header:'Клієнт',width:26},{header:'Телефон',width:16},{header:'Сума',width:12},{header:'Собівартість',width:14},{header:'Прибуток',width:12},{header:'Маржа, %',width:10}],
+    rows: lastCostOrdRows.map(r => [r.id, r.date, r.customer, r.phone, fmt1(r.sum), fmt1(r.cost), fmt1(r.profit), Math.round(r.margin)])
+  });
+}
+
 function exportTopClientsReportExcel(){
   if(lastTopClientsRows.length === 0){ alert('Немає даних для експорту за поточним періодом.'); return; }
   exportStyledExcel({
@@ -15680,6 +15729,7 @@ function renderReports(){
   const clientMax = Math.max(1, ...clientRows.map(r=>r.total));
   lastTopClientsRows = clientRows; // для експорту в Excel
   try{ renderRepeatClients(); }catch(e){ console.warn('repeat clients', e); }
+  try{ renderCostOrders(); }catch(e){ console.warn('cost orders', e); }
   const clientEl = document.getElementById('reportTopClients');
   clientEl.innerHTML = clientRows.length === 0 ? '<div class="comp-empty">Немає оплачених замовлень за цей період.</div>' : clientRows.map(r => `
     <div class="bar-row">
