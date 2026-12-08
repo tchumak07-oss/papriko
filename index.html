@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.178 · 08.12.2026 23:55</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.179 · 09.12.2026 00:15</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2173,7 +2173,7 @@
 
   <div class="section-title">
     <span id="rb-costord-title" style="cursor:pointer;" onclick="toggleReportBlock('rb-costord');renderCostOrders()">▸ 🧮 Собівартість замовлень за порогом</span>
-    <span class="btns"><button class="btn btn-sm" onclick="exportCostOrdersExcel()">⬇ Excel</button></span>
+    <span class="btns"><button class="btn btn-sm" id="costOrdFetchBtn" onclick="fetchCarrierCosts()" title="Для замовлень зі списку без суми доставки запитує її в Нової Пошти / Укрпошти за номером ТТН">🚚 Підтягнути доставку з API перевізника</button><button class="btn btn-sm" onclick="exportCostOrdersExcel()">⬇ Excel</button></span>
   </div>
   <div id="rb-costord" style="display:none;">
     <p class="hint" style="margin:0 0 8px;">Замовлення за вказаний тут період (порожньо = вся історія), без скасованих і повернених. Покажуться ті, де собівартість (і сума, якщо задано) не менші за вказані значення.</p>
@@ -2878,7 +2878,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86178; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86179; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -14611,6 +14611,49 @@ function renderCostOrders(){
   const td = 'style="padding:6px 8px;"', tr = 'style="padding:6px 8px;text-align:right;"';
   el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);text-align:left;"><th ${td}>№</th><th ${td}>Дата</th><th ${td}>Клієнт</th><th ${tr}>Сума, грн</th><th ${tr}>Собівартість, грн</th><th ${tr}>Доставка, грн</th><th ${tr}>Прибуток, грн</th><th ${tr}>Маржа</th></tr></thead><tbody>${rows.map(r => `<tr style="border-bottom:1px solid var(--border);"><td ${td}><a href="#" onclick="goToOrder(${r.id});return false;" style="color:inherit;text-decoration:underline dotted;">${r.id}</a></td><td ${td}>${r.date}</td><td ${td}>${escapeAttr(r.customer)}</td><td ${tr}>${fmt(r.sum)}</td><td ${tr}>${fmt(r.cost)}</td><td ${tr}>${r.ship ? fmt(r.ship) : '—'}</td><td ${tr}>${fmt(r.profit)}</td><td ${tr}>${Math.round(r.margin)}%</td></tr>`).join('')}</tbody></table>`;
 }
+async function fetchCarrierCosts(){
+  const btn = document.getElementById('costOrdFetchBtn'), sm = document.getElementById('costOrdSummary');
+  const targets = lastCostOrdRows.filter(r => !r.ship).map(r => orderById(r.id)).filter(o => o && (o.ttnNumber || o.ukrTtnNumber));
+  if(!targets.length){ alert('У списку немає замовлень із ТТН та без суми доставки.'); return; }
+  if(!confirm(`Запитати вартість доставки в перевізників для ${targets.length} замовлень?`)) return;
+  if(btn) btn.disabled = true;
+  let filled = 0, noData = 0, errors = 0;
+  const say = t => { if(sm) sm.textContent = t; };
+  try{
+    const np = targets.filter(o => o.ttnNumber && o.deliveryMethod !== 'Укрпошта');
+    for(let i = 0; i < np.length; i += 100){
+      const chunk = np.slice(i, i + 100);
+      say(`Нова Пошта: ${Math.min(i + 100, np.length)} з ${np.length}…`);
+      try{
+        const data = await npApiCall('TrackingDocument', 'getStatusDocuments', {Documents: chunk.map(o => ({DocumentNumber: String(o.ttnNumber).replace(/\s/g,''), Phone: o.phone || ''}))});
+        const byNum = new Map((data || []).map(d => [String(d.Number || d.IntDocNumber || ''), d]));
+        chunk.forEach(o => {
+          const d = byNum.get(String(o.ttnNumber).replace(/\s/g,''));
+          const c = d ? (parseFloat(d.DocumentCost) || parseFloat(d.CostOnSite) || 0) : 0;
+          if(c > 0){ o.deliveryCost = c; filled++; } else noData++;
+        });
+      }catch(e){ errors += chunk.length; console.warn('[carrier cost NP]', e); }
+    }
+    const up = targets.filter(o => o.ukrTtnNumber || (o.deliveryMethod === 'Укрпошта' && o.ttnNumber));
+    for(let i = 0; i < up.length; i++){
+      const o = up[i]; say(`Укрпошта: ${i + 1} з ${up.length}…`);
+      const digits = String(o.ukrTtnNumber || o.ttnNumber).replace(/\D/g,'');
+      const paths = [o.ukrShipmentUuid ? `/shipments/${o.ukrShipmentUuid}` : null, `/shipments/${digits}`, `/shipments/barcode/${digits}`].filter(Boolean);
+      let cost = 0, ok = false;
+      for(const pth of paths){
+        try{ const sh = await ukrApiCall('GET', pth); ok = true; cost = extractUkrDeliveryCost(sh && (sh.shipment || sh)); if(cost > 0) break; }catch(e){}
+      }
+      if(cost > 0){ o.deliveryCost = cost; filled++; } else if(ok) noData++; else errors++;
+    }
+  } finally {
+    if(btn) btn.disabled = false;
+  }
+  if(filled) scheduleSave();
+  renderCostOrders();
+  const sm2 = document.getElementById('costOrdSummary');
+  if(sm2) sm2.innerHTML += `<br>Підтягнуто з API: <b>${filled}</b> · перевізник не віддав суму: <b>${noData}</b> · помилок запиту: <b>${errors}</b>`;
+}
+
 function exportCostOrdersExcel(){
   if(!lastCostOrdRows.length){ alert('Немає даних для експорту.'); return; }
   exportStyledExcel({
