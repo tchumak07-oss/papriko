@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.177 · 08.12.2026 23:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.178 · 08.12.2026 23:55</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2878,7 +2878,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86177; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86178; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
@@ -14600,24 +14600,24 @@ function renderCostOrders(){
     const cost = orderCostOf(o), sum = calcOrder(o).total;
     if(cost < thr) return;
     if(minSum != null && !isNaN(minSum) && sum < minSum) return;
-    rows.push({id:o.id, date:String(o.date).slice(0,10), customer:o.customer||'Без імені', phone:o.phone||'', sum, cost, profit:sum-cost, margin: sum ? (sum-cost)/sum*100 : 0});
+    rows.push({id:o.id, date:dt, customer:o.customer||'Без імені', phone:o.phone||'', sum, cost, ship:Number(o.deliveryCost)||0, profit:sum-cost, margin: sum ? (sum-cost)/sum*100 : 0});
   });
   rows.sort((a,b) => b.cost - a.cost);
   lastCostOrdRows = rows;
-  const tc = rows.reduce((s,r)=>s+r.cost,0), ts = rows.reduce((s,r)=>s+r.sum,0);
+  const tc = rows.reduce((s,r)=>s+r.cost,0), ts = rows.reduce((s,r)=>s+r.sum,0), tsh = rows.reduce((s,r)=>s+r.ship,0);
   const sm = document.getElementById('costOrdSummary');
-  if(sm) sm.innerHTML = rows.length ? `Замовлень: <b>${rows.length}</b> · загальна собівартість: <b>${fmt(tc)}</b> грн · сума замовлень: <b>${fmt(ts)}</b> грн · прибуток: <b>${fmt(ts-tc)}</b> грн` : '';
+  if(sm) sm.innerHTML = rows.length ? `Замовлень: <b>${rows.length}</b> · загальна собівартість: <b>${fmt(tc)}</b> грн · сума замовлень: <b>${fmt(ts)}</b> грн · прибуток: <b>${fmt(ts-tc)}</b> грн · доставка (перевізник): <b>${fmt(tsh)}</b> грн` : '';
   if(!rows.length){ el.innerHTML = '<div class="comp-empty">Немає замовлень за цими умовами.</div>'; return; }
   const td = 'style="padding:6px 8px;"', tr = 'style="padding:6px 8px;text-align:right;"';
-  el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);text-align:left;"><th ${td}>№</th><th ${td}>Дата</th><th ${td}>Клієнт</th><th ${tr}>Сума, грн</th><th ${tr}>Собівартість, грн</th><th ${tr}>Прибуток, грн</th><th ${tr}>Маржа</th></tr></thead><tbody>${rows.map(r => `<tr style="border-bottom:1px solid var(--border);"><td ${td}><a href="#" onclick="goToOrder(${r.id});return false;" style="color:inherit;text-decoration:underline dotted;">${r.id}</a></td><td ${td}>${r.date}</td><td ${td}>${escapeAttr(r.customer)}</td><td ${tr}>${fmt(r.sum)}</td><td ${tr}>${fmt(r.cost)}</td><td ${tr}>${fmt(r.profit)}</td><td ${tr}>${Math.round(r.margin)}%</td></tr>`).join('')}</tbody></table>`;
+  el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);text-align:left;"><th ${td}>№</th><th ${td}>Дата</th><th ${td}>Клієнт</th><th ${tr}>Сума, грн</th><th ${tr}>Собівартість, грн</th><th ${tr}>Доставка, грн</th><th ${tr}>Прибуток, грн</th><th ${tr}>Маржа</th></tr></thead><tbody>${rows.map(r => `<tr style="border-bottom:1px solid var(--border);"><td ${td}><a href="#" onclick="goToOrder(${r.id});return false;" style="color:inherit;text-decoration:underline dotted;">${r.id}</a></td><td ${td}>${r.date}</td><td ${td}>${escapeAttr(r.customer)}</td><td ${tr}>${fmt(r.sum)}</td><td ${tr}>${fmt(r.cost)}</td><td ${tr}>${r.ship ? fmt(r.ship) : '—'}</td><td ${tr}>${fmt(r.profit)}</td><td ${tr}>${Math.round(r.margin)}%</td></tr>`).join('')}</tbody></table>`;
 }
 function exportCostOrdersExcel(){
   if(!lastCostOrdRows.length){ alert('Немає даних для експорту.'); return; }
   exportStyledExcel({
     downloadName: 'zamovlennya_za_sobivartistyu.xlsx',
     sheetName: 'Собівартість',
-    headers: [{header:'№',width:8},{header:'Дата',width:12},{header:'Клієнт',width:26},{header:'Телефон',width:16},{header:'Сума',width:12},{header:'Собівартість',width:14},{header:'Прибуток',width:12},{header:'Маржа, %',width:10}],
-    rows: lastCostOrdRows.map(r => [r.id, r.date, r.customer, r.phone, fmt1(r.sum), fmt1(r.cost), fmt1(r.profit), Math.round(r.margin)])
+    headers: [{header:'№',width:8},{header:'Дата',width:12},{header:'Клієнт',width:26},{header:'Телефон',width:16},{header:'Сума',width:12},{header:'Собівартість',width:14},{header:'Доставка (перевізник)',width:20},{header:'Прибуток',width:12},{header:'Маржа, %',width:10}],
+    rows: lastCostOrdRows.map(r => [r.id, r.date, r.customer, r.phone, fmt1(r.sum), fmt1(r.cost), r.ship ? fmt1(r.ship) : '', fmt1(r.profit), Math.round(r.margin)])
   });
 }
 
