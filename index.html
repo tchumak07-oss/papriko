@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.183 · 09.12.2026 01:50</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.186 · 09.12.2026 09:58</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2520,7 +2520,7 @@ const HARDCODED_FIREBASE_CONFIG = {
    Запобіжники: замовлення прибирається з основного документа ЛИШЕ коли архівний документ його місяця
    підтверджено записаний і збігається з поточним станом (хеш); якщо архів не вдалось прочитати/записати —
    нічого не виноситься; архівні документи програма ніколи не видаляє. */
-const ARCHIVE_AGE_DAYS = 14;
+const ARCHIVE_AGE_DAYS = 5;
 let archiveOk = false;            // архів успішно прочитано (інакше функція вимкнена)
 let archiveWarned = false;
 let archiveCache = [];            // об'єкти замовлень, що живуть в архіві (посилання на ті ж об'єкти з orders)
@@ -2537,7 +2537,7 @@ function cyrb53(str){
 function archiveHashList(list){ return cyrb53(JSON.stringify(list)); }
 function isOffloadable(o){
   if(!archiveOk) return false;
-  if(!(o.paid && o.delivered) || o.keepActive) return false;
+  if(!((o.paid && o.delivered) || o.status === 'Повернено') || o.keepActive) return false;
   if(!/^\d{4}-\d{2}-\d{2}/.test(o.date || '')) return false;
   const t = Date.parse(o.date);
   return !isNaN(t) && (Date.now() - t) / 864e5 > ARCHIVE_AGE_DAYS;
@@ -2691,6 +2691,7 @@ function checkVersionFence(d){
 }
 function applyRemoteData(data){
   if(!data) return;
+  if(!_shadowChecked){ _shadowChecked = true; setTimeout(() => { try{ shadowCheck(); }catch(e){} }, 3000); }
   checkVersionFence(data);
   catalog = data.catalog || [];
   {
@@ -2878,10 +2879,40 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86183; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86186; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
+/* ---------- страхувальна локальна копія свіжих замовлень ----------
+   Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
+   оновлення сторінки до збереження) — при наступному відкритті програма знайде його в цій копії й запропонує повернути. */
+let _shadowT = null, _shadowChecked = false;
+function shadowSave(){
+  clearTimeout(_shadowT);
+  _shadowT = setTimeout(() => {
+    try{
+      const cut = Date.now() - 3 * 86400000;
+      const arr = orders.filter(o => { const t = Date.parse(o.date || ''); return !isNaN(t) && t >= cut; });
+      const s = JSON.stringify({ts: Date.now(), orders: arr});
+      if(s.length < 1500000) localStorage.setItem('papOrdersShadow', s);
+    }catch(e){}
+  }, 800);
+}
+function shadowCheck(){
+  let sh; try{ sh = JSON.parse(localStorage.getItem('papOrdersShadow') || 'null'); }catch(e){ return; }
+  if(!sh || !Array.isArray(sh.orders) || !orders.length) return;
+  const delKeys = new Set(((appSettings && appSettings.delOrderKeys) || []));
+  const missing = sh.orders.filter(o => !delKeys.has(o.uid || ('id:' + o.id)) && !orders.some(x => (o.uid && x.uid) ? x.uid === o.uid : x.id === o.id));
+  if(!missing.length) return;
+  const names = missing.map(o => `№${o.id} ${o.customer || 'без імені'}${o.ttnNumber ? ' (ТТН ' + o.ttnNumber + ')' : ''}`).join('\n');
+  if(!confirm(`У цій вкладці знайдено замовлення, яких зараз немає в базі (${missing.length}):\n\n${names}\n\nПовернути їх?`)) return;
+  orders.push(...missing);
+  try{ resolveDuplicateOrderIds(); }catch(e){}
+  try{ renderOrders(); renderOrdersSummary(); }catch(e){}
+  scheduleSave();
+}
+
 function scheduleSave(){
   try{ actDiffSoon(); }catch(e){}
+  try{ shadowSave(); }catch(e){}
   if(staleClient) return; // версія цієї вкладки старіша за ту, що вже працювала з базою — не пишемо, щоб не повертати видалене
   if(sessionLocked) return; // цю вкладку витіснено іншою активною — не пишемо в базу
   if(!fbConnected || !fbDocRef) return;
@@ -21100,11 +21131,26 @@ function findLocalMatchForSite(so){
 }
 // якщо два пристрої все ж створили те саме замовлення сайту — лишаємо старіше
 function dedupeSiteOrders(){
-  const seenIds = new Map(); const drop = new Set();
-  orders.slice().sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0)).forEach(o => {
-    if(!o.siteId) return;
-    if(seenIds.has(o.siteId)){ if(o.siteImported) drop.add(o); }
-    else seenIds.set(o.siteId, o);
+  // дублі одного замовлення сайту (однаковий siteId): лишаємо найбільш «просунутий» запис (з ТТН, відправкою, оплатою),
+  // а не просто старіший за номером — інакше ТТН, створена на пізнішому дублі, зникала разом із ним.
+  const score = o => (o.ttnNumber ? 8 : 0) + (o.ukrTtnNumber ? 8 : 0) + (o.shipped ? 4 : 0) + (o.paid ? 2 : 0) + (o.packed ? 1 : 0);
+  const groups = new Map();
+  orders.forEach(o => { if(o.siteId){ if(!groups.has(o.siteId)) groups.set(o.siteId, []); groups.get(o.siteId).push(o); } });
+  const drop = new Set();
+  groups.forEach(list => {
+    if(list.length < 2) return;
+    list.sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
+    const imported = list.filter(o => o.siteImported);
+    if(!imported.length) return;
+    // кандидати на видалення — лише автоімпортовані; ручні копії не чіпаємо
+    let keeper = list.reduce((best, o) => (score(o) > score(best) ? o : best), list[0]);
+    list.forEach(o => {
+      if(o === keeper || !o.siteImported) return;
+      // переносимо в залишений запис те, чого йому бракує
+      ['ttnNumber','ttnRef','ukrTtnNumber','ukrShipmentUuid','deliveryCost','shippedDate','paidDate'].forEach(f => { if(o[f] && !keeper[f]) keeper[f] = o[f]; });
+      ['shipped','paid','packed'].forEach(f => { if(o[f] && !keeper[f]) keeper[f] = o[f]; });
+      drop.add(o);
+    });
   });
   if(drop.size) orders = orders.filter(o => !drop.has(o));
   return drop.size;
