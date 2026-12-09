@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.186 · 09.12.2026 09:58</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.188 · 09.12.2026 19:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2647,6 +2647,103 @@ async function syncArchives(){
 }
 function archivePre(){ return syncArchives().catch(e => archiveWarn('помилка синхронізації (' + (e && e.message || e) + ')')); }
 
+/* ---------- ДЗЕРКАЛО ЗАМОВЛЕНЬ: кожне замовлення — окремий документ spice-app/ord-<uid> ----------
+   Етап 1 переходу на «один запис = одне замовлення». Основний документ data2 працює як раніше, а кожна зміна
+   замовлення додатково пишеться окремим документом (лише змінені). Це страховка: збій запису/розмір data2/затирання
+   іншою вкладкою більше не губить замовлення — при завантаженні програма знаходить те, чого бракує в data2,
+   і пропонує повернути. Документи не видаляються, поки замовлення не видалили свідомо або воно не пішло в архів. */
+const ordHash = {};               // docId -> {h, k, dk}
+let ordMirrorOk = false, ordMirrorBusy = false, ordMirrorAgain = false;
+function stableStr(v){
+  if(v === null || typeof v !== 'object'){ const j = JSON.stringify(v); return j === undefined ? 'null' : j; }
+  if(Array.isArray(v)) return '[' + v.map(stableStr).join(',') + ']';
+  return '{' + Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => JSON.stringify(k) + ':' + stableStr(v[k])).join(',') + '}';
+}
+function ordDocId(o){ return 'ord-' + String(o.uid ? o.uid : 'i' + o.id).replace(/[^A-Za-z0-9_-]/g, '_'); }
+function ordDelKey(o){ return o.uid || ('id:' + o.id); }
+function ordDismissed(){ try{ return new Set(JSON.parse(localStorage.getItem('papOrdDismissed') || '[]')); }catch(e){ return new Set(); } }
+async function ordMirrorLoad(){
+  ordMirrorOk = false;
+  try{
+    const FP = firebase.firestore.FieldPath;
+    const qs = await fbDb.collection('spice-app').where(FP.documentId(), '>=', 'ord-').where(FP.documentId(), '<', 'ord.').get();
+    const delSet = new Set(appSettings.delOrderKeys || []);
+    const have = new Set(orders.map(orderKey));
+    const lost = [], toDelete = [];
+    qs.forEach(d => {
+      const o = d.data();
+      if(!o || (o.id === undefined && !o.uid)) return;
+      ordHash[d.id] = {h: stableStr(o), k: orderKey(o), dk: ordDelKey(o)};
+      if(delSet.has(ordDelKey(o))){ toDelete.push(d.id); return; }
+      if(have.has(orderKey(o)) || archiveKeys.has(orderKey(o))) return;
+      lost.push(o);
+    });
+    ordMirrorOk = true;
+    toDelete.forEach(id => { delete ordHash[id]; fbDb.collection('spice-app').doc(id).delete().catch(() => {}); });
+    setTimeout(() => { try{ ordRecover(lost); }catch(e){ console.warn(e); } }, 2500);
+    ordMirrorSync();
+  }catch(e){
+    ordMirrorOk = false;
+    console.warn('Ord mirror load:', e);
+    setSyncBadge('warn', 'Резервні копії замовлень недоступні (' + (e && e.message || e) + ')');
+  }
+}
+function ordRecover(lost){
+  const dis = ordDismissed();
+  const cand = lost.filter(o => {
+    if(dis.has(orderKey(o))) return false;
+    // дублі, які програма прибрала свідомо (той самий ТТН/замовлення сайту вже є) — не пропонуємо
+    if(o.ttnNumber && orders.some(x => x.ttnNumber === o.ttnNumber)) return false;
+    if(o.ukrTtnNumber && orders.some(x => x.ukrTtnNumber === o.ukrTtnNumber)) return false;
+    if(o.siteId && orders.some(x => x.siteId === o.siteId)) return false;
+    return true;
+  });
+  if(!cand.length) return;
+  const names = cand.slice(0, 15).map(o => `№${o.id} ${o.customer || 'без імені'}${o.date ? ' · ' + o.date : ''}${o.ttnNumber ? ' (ТТН ' + o.ttnNumber + ')' : ''}`).join('\n') + (cand.length > 15 ? `\n… і ще ${cand.length - 15}` : '');
+  if(!confirm(`У резервних копіях є замовлення, яких немає в основній базі (${cand.length}):\n\n${names}\n\nПовернути їх?`)){
+    const d = ordDismissed(); cand.forEach(o => d.add(orderKey(o)));
+    try{ localStorage.setItem('papOrdDismissed', JSON.stringify([...d])); }catch(e){}
+    return;
+  }
+  orders.push(...cand);
+  try{ resolveDuplicateOrderIds(); }catch(e){}
+  try{ renderOrders(); renderOrdersSummary(); }catch(e){}
+  scheduleSave();
+}
+async function ordMirrorSync(){
+  if(!ordMirrorOk || !fbDb || staleClient || sessionLocked) return;
+  if(ordMirrorBusy){ ordMirrorAgain = true; return; }
+  ordMirrorBusy = true;
+  try{
+    const live = mainOrders(), liveIds = new Set(), ops = [];
+    const delSet = new Set(appSettings.delOrderKeys || []);
+    live.forEach(o => {
+      const c = JSON.parse(JSON.stringify(o)), id = ordDocId(o);
+      liveIds.add(id);
+      const h = stableStr(c);
+      if(!ordHash[id] || ordHash[id].h !== h) ops.push({t: 'set', id, c, meta: {h, k: orderKey(o), dk: ordDelKey(o)}});
+    });
+    Object.keys(ordHash).forEach(id => {
+      if(liveIds.has(id)) return;
+      const m = ordHash[id];
+      if(delSet.has(m.dk) || archiveKeys.has(m.k)) ops.push({t: 'del', id}); // видалене свідомо або вже надійно в архіві
+    });
+    const col = fbDb.collection('spice-app');
+    for(let i = 0; i < ops.length; i += 400){
+      const chunk = ops.slice(i, i + 400), b = fbDb.batch();
+      chunk.forEach(op => { if(op.t === 'set') b.set(col.doc(op.id), op.c); else b.delete(col.doc(op.id)); });
+      await b.commit();
+      chunk.forEach(op => { if(op.t === 'set') ordHash[op.id] = op.meta; else delete ordHash[op.id]; });
+    }
+  }catch(e){
+    console.warn('Ord mirror sync:', e);
+    setSyncBadge('warn', 'Резервна копія замовлень не записалась (' + (e && e.message || e) + ')');
+  }finally{
+    ordMirrorBusy = false;
+    if(ordMirrorAgain){ ordMirrorAgain = false; setTimeout(ordMirrorSync, 500); }
+  }
+}
+
 function buildStatePayload(full){
   const payload = {
     catalog, kits, orders: full === true ? orders : mainOrders(), clients, cashTransactions, counterparties, supplierOrder, supplierOrderHistory, npApiKey, ocrApiKey, npSender, tgBotToken, tgChatId, telegramNotificationsEnabled,
@@ -2879,7 +2976,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86186; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86188; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -2908,6 +3005,37 @@ function shadowCheck(){
   try{ resolveDuplicateOrderIds(); }catch(e){}
   try{ renderOrders(); renderOrdersSummary(); }catch(e){}
   scheduleSave();
+}
+
+/* діагностика: що бачить кабінет наборщика (читає data2 з сервера й застосовує ті самі умови, що packer.html) */
+async function whyNotInPacker(id){
+  const o = orders.find(x => x.id === id);
+  if(!o) return;
+  if(!fbDocRef){ alert('Немає зв\'язку з базою.'); return; }
+  let remote;
+  try{ const snap = await fbDocRef.get(); remote = snap.exists ? snap.data() : null; }catch(e){ alert('Не вдалось прочитати сервер: ' + (e && e.message || e)); return; }
+  const rl = (remote && Array.isArray(remote.orders)) ? remote.orders : [];
+  const r = rl.find(x => (o.uid && x.uid) ? x.uid === o.uid : x.id === o.id);
+  const out = [];
+  const delK = new Set(((remote && remote.appSettings && remote.appSettings.delOrderKeys) || []));
+  if(!r){
+    let inArch = archiveKeys.has(orderKey(o));
+    out.push(inArch ? '• Замовлення лежить в архівному документі, не в основному — наборщик його не бачить.' : '• ❌ Цього замовлення НЕМАЄ на сервері в основному документі — воно не збереглось. Натисніть «Зберегти» на картці й перевірте індикатор синхронізації.');
+  } else {
+    const diff = JSON.stringify([r.shipped, r.packerSent, r.delivered, r.paid, r.npReturned, r.pkShipped, r.pkDelivered, r.manualArchive, r.keepActive, r.status]) !== JSON.stringify([o.shipped, o.packerSent, o.delivered, o.paid, o.npReturned, o.pkShipped, o.pkDelivered, o.manualArchive, o.keepActive, o.status]);
+    if(diff) out.push('• ⚠ Серверна копія відрізняється від того, що на екрані (статуси). Натисніть «Зберегти».');
+    if(delK.has(r.uid || ('id:' + r.id))) out.push('• ❌ Ключ замовлення є у списку видалених — наборщик його ховає.');
+    if(r.shipped) out.push('• позначено «Відправлено»');
+    if(r.packerSent) out.push('• наборщик уже натискав «Відправлено» (packerSent) — воно чекає підтвердження перевізника');
+    if(r.delivered) out.push('• позначено «Доставлено»');
+    if(r.pkShipped || r.pkDelivered) out.push('• наборщик побачив статус перевізника «відправлено/доставлено» (pk-поля) — ховає як відправлене');
+    if(r.paid && r.delivered && !r.keepActive) out.push('• оплачене й доставлене — вважається архівним');
+    if(r.manualArchive && !r.keepActive) out.push('• позначено «в архів» вручну');
+    if(r.npReturned || r.status === 'Повернено' || r.pkReturned) out.push('• позначено як повернення');
+    if(r.labelPrinted) out.push('• наклейку позначено роздрукованою — замовлення лежить у вкладці «🖨 Роздруковані», не в основному списку');
+    if(!out.length || (out.length === 1 && diff)) out.push('✔ За умовами наборщика воно має показуватись у списку «Замовлення» (фільтр «Усі»). Перевірте у кабінеті наборщика пошук і фільтри, оновіть сторінку (Ctrl+F5).');
+  }
+  alert(`Замовлення №${o.id} ${o.customer || ''}\nНа сервері: ${r ? 'є' : 'немає'}\n\n` + out.join('\n'));
 }
 
 function scheduleSave(){
@@ -2991,6 +3119,7 @@ function scheduleSave(){
       }
     }).finally(() => {
       fbSaveInFlight = false;
+      try{ ordMirrorSync(); }catch(e){}
     });
   }, 600);
 }
@@ -3041,7 +3170,7 @@ function doConnect(config){
             return fbDocRef.set(payload).then(() => { lastKnownRemoteUpdatedAt = payload.updatedAt; seenSessionId = mySessionId; });
           });
         }
-      }).then(() => loadArchives()).then(() => {
+      }).then(() => loadArchives()).then(() => ordMirrorLoad()).then(() => {
         // дублікати замовлень з сайту (їх могла створити стара версія, що не бачила архіву) — прибираємо
         try{ const pm = migratePackerMarks(); if(pm){ console.warn('Відмітки наборщика перенесено:', pm); setTimeout(() => { try{ renderOrders(); renderOrdersSummary(); }catch(e){} scheduleSave(); }, 1500); } }catch(e){}
         try{
@@ -16664,6 +16793,7 @@ function orderExpandedHtml(o, num){
           <button class="btn btn-sm" onclick="exportSingleOrderExcel(${o.id})" title="Вивантажити це замовлення в Excel">📊 Excel</button>
           <button class="btn btn-sm" onclick="orderDocChoose(${o.id})" title="Накладна клієнту з цього замовлення: Excel або PDF">🧾 Накладна</button>
           <button class="btn btn-sm" onclick="waybillFromOrder(${o.id}, 'invoice')" title="Рахунок на оплату з цього замовлення (відкриється в «Рахунки та накладні»)">🧮 Рахунок</button>
+          <button class="btn btn-sm" onclick="whyNotInPacker(${o.id})" title="Перевірити, чи це замовлення є на сервері й чому наборщик його показує або ховає">🔎 Чому не в наборщику</button>
           <button class="btn btn-sm" onclick="refreshOrderPrices(${o.id})" title="Підставити поточні ціни продажу з «Товарів» у всі позиції цього замовлення">🔄 Оновити ціни</button>
           <button class="btn-ghost" onclick="removeOrder(${o.id})" aria-label="Видалити замовлення">×</button>
         </div>
