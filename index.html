@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.188 · 09.12.2026 19:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.189 · 10.12.2026 10:55</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -1683,6 +1683,12 @@
   <div id="section-log" class="app-section">
     <div class="section-title" style="margin-top:0;">Журнал дій</div>
     <p class="hint" style="margin:0 0 12px;">Записуються зміни в замовленнях (оплата, відправка, статуси, ТТН, SMS, Telegram), нові й видалені замовлення, зміни кількості записів у касі, складі, клієнтах, товарах, а також помилки. «авто» — синхронізації, імпорт із сайту, Monobank; «вручну» — ваші дії. Зберігається до 3000 останніх записів.</p>
+    <div style="margin:0 0 16px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;">
+      <div style="font-weight:700;margin-bottom:6px;">📮 Звірка відправника</div>
+      <p class="hint" style="margin:0 0 8px;">Порівнює те, що здали у відправнику (скан у відділенні), зі статусом перевізника: чи справді відправлено, і що відправлено, але не відскановано.</p>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input type="date" id="senderCheckDate"><button class="btn btn-sm" onclick="renderSenderCheck()">Звірити</button><button class="btn btn-sm" onclick="document.getElementById('senderCheckDate').value=todayStr();renderSenderCheck()">Сьогодні</button></div>
+      <div id="senderCheckOut" style="margin-top:10px;"></div>
+    </div>
     <div class="delivery-grid" style="margin-bottom:12px;">
       <div><label>Пошук</label><input type="text" id="actLogQ" placeholder="ім'я, №, ТТН, подія…" oninput="renderActLog()"></div>
       <div><label>Хто</label><select id="actLogWho" onchange="renderActLog()"><option value="">Усі</option><option value="авто">авто</option><option value="вручну">вручну</option></select></div>
@@ -2976,7 +2982,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86188; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86189; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -18214,6 +18220,29 @@ function blacklistRemove(key){
   if(e.returns && !blacklistExempt.includes(key)) blacklistExempt.push(key);
   _blCache = null; scheduleSave(); renderBlacklist(); renderOrders();
 }
+function renderSenderCheck(){
+  const inp = document.getElementById('senderCheckDate'), out = document.getElementById('senderCheckOut');
+  if(!inp || !out) return;
+  if(!inp.value) inp.value = todayStr();
+  const D = inp.value;
+  const lk = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+  const hm = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('uk-UA', {hour:'2-digit', minute:'2-digit'}); };
+  const ttn = o => o.ttnNumber || o.ukrTtnNumber || '';
+  const conf = o => !!(o.shipped || o.shipConfirmed || o.pkShipped || o.pkDelivered || o.delivered);
+  const handed = orders.filter(o => o.packerSentAt && lk(o.packerSentAt) === D).sort((a,b) => String(a.packerSentAt).localeCompare(String(b.packerSentAt)));
+  const handedSet = new Set(handed.map(o => orderKey(o)));
+  const shippedNoScan = orders.filter(o => !handedSet.has(orderKey(o)) && ttn(o) && conf(o) && !o.packerSentAt &&
+    (String(o.shippedDate || '').slice(0,10) === D || (o.shippedMarkAt && lk(o.shippedMarkAt) === D)));
+  const row = (o, extra) => `<div style="padding:5px 0;border-bottom:1px solid var(--border);font-size:13px;">${extra} <b>№${o.id} ${escapeAttr(o.customer||'Без імені')}</b> <span class="hint">· ${escapeAttr(ttn(o))} · ${escapeAttr(o.npStatusText||o.ukrStatusText||'')}</span></div>`;
+  const ok = handed.filter(conf), wait = handed.filter(o => !conf(o));
+  let h = `<div style="font-size:13px;margin-bottom:6px;"><b>Здано у відправнику: ${handed.length}</b> · перевізник підтвердив: ${ok.length} · ще не підтвердив: ${wait.length}${shippedNoScan.length ? ' · відправлено, але НЕ відскановано: ' + shippedNoScan.length : ''}</div>`;
+  if(wait.length) h += `<div style="font-weight:600;margin-top:8px;">⏳ Здано, але перевізник ще не підтвердив</div>` + wait.map(o => row(o, hm(o.packerSentAt))).join('');
+  if(shippedNoScan.length) h += `<div style="font-weight:600;margin-top:8px;">⚠ Відправлено перевізником, але не відскановано у відправнику</div>` + shippedNoScan.map(o => row(o, '')).join('');
+  if(ok.length) h += `<div style="font-weight:600;margin-top:8px;">✅ Підтверджено перевізником</div>` + ok.map(o => row(o, hm(o.packerSentAt))).join('');
+  if(!handed.length && !shippedNoScan.length) h += '<div class="comp-empty">За цю дату відміток відправника немає.</div>';
+  out.innerHTML = h;
+}
+
 function renderBlacklist(){
   const el = document.getElementById('blacklistList'); if(!el) return;
   const rows = [...blacklistEntries(true).values()].sort((a,b) => (b.returns - a.returns) || String(b.last).localeCompare(a.last));
