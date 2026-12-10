@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.189 · 10.12.2026 10:55</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.190 · 10.12.2026 12:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2194,6 +2194,23 @@
   </div>
 
   <div class="section-title">
+    <span id="rb-ads-title" style="cursor:pointer;" onclick="toggleReportBlock('rb-ads');renderAdsReport()">▸ 📣 Реклама vs продажі</span>
+  </div>
+  <div id="rb-ads" style="display:none;">
+    <p class="hint" style="margin:0 0 8px;">Витрати на рекламні кампанії (з квитанції Meta) проти продажів за період. Кампанію зв'язує з товарами фрагмент назви набору («740», «банка», «щоденник»…): продажі рахуються по позиціях, де назва набору його містить. Порожній фрагмент — загальна кампанія без прив'язки (лише витрати). Дані кампаній зберігаються.</p>
+    <div class="delivery-grid" style="margin-bottom:8px;">
+      <div><label>Період з</label><input type="date" id="adsFrom" oninput="renderAdsReport()"></div>
+      <div><label>Період по</label><input type="date" id="adsTo" oninput="renderAdsReport()"></div>
+      <div><label>Курс USD → грн</label><input type="number" id="adsRate" step="any" min="0" oninput="adsRateChanged()"></div>
+      <div><label>Враховувати</label><select id="adsSrc" onchange="renderAdsReport()"><option value="site">Лише замовлення з сайту</option><option value="all">Усі замовлення</option></select></div>
+    </div>
+    <div id="adsCampaigns" style="margin-bottom:8px;"></div>
+    <button class="btn btn-sm" onclick="adsAdd()">+ Кампанія</button>
+    <div id="adsSummary" class="hint" style="margin:10px 0 8px;"></div>
+    <div id="adsList" style="margin-bottom:2rem;overflow-x:auto;"></div>
+  </div>
+
+  <div class="section-title">
     <span id="rb-sales-title" style="cursor:pointer;" onclick="toggleReportBlock('rb-sales')">▸ Звіт по продажах за період</span>
     <span class="btns"><button class="btn btn-sm" onclick="exportSalesReportExcel()">⬇ Excel</button></span>
   </div>
@@ -2982,7 +2999,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86189; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86190; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -14928,6 +14945,63 @@ function exportRepeatClientsExcel(){
 
 /* ---------- замовлення з собівартістю вище порога ---------- */
 let lastCostOrdRows = [];
+function adsInit(){
+  if(!Array.isArray(appSettings.adCampaigns)){
+    appSettings.adCampaigns = [
+      {name:'740', usd:126.97, match:'740'},
+      {name:'Твоя велика банка спецій', usd:89.07, match:'велика банка'},
+      {name:'Блокноти для рецептів', usd:50.95, match:'блокнот'},
+      {name:'Щоденник + набори 2', usd:45.49, match:'щоденник'},
+      {name:'Щоденник+набори', usd:0.24, match:'щоденник'},
+      {name:'продажі/сайт/спеції', usd:5.29, match:''}
+    ];
+  }
+  if(!appSettings.adUsdRate) appSettings.adUsdRate = 42;
+  const f = document.getElementById('adsFrom'), t = document.getElementById('adsTo'), r = document.getElementById('adsRate');
+  if(f && !f.value) f.value = '2026-11-30';
+  if(t && !t.value) t.value = '2026-12-10';
+  if(r && !r.value) r.value = appSettings.adUsdRate;
+}
+function adsRateChanged(){ const v = parseFloat(document.getElementById('adsRate').value); if(v > 0){ appSettings.adUsdRate = v; scheduleSave(); } renderAdsReport(); }
+function adsSet(i, f, v){ const c = appSettings.adCampaigns[i]; if(!c) return; c[f] = f === 'usd' ? (parseFloat(String(v).replace(',', '.')) || 0) : v; scheduleSave(); renderAdsReport(true); }
+function adsAdd(){ adsInit(); appSettings.adCampaigns.push({name:'Нова кампанія', usd:0, match:''}); scheduleSave(); renderAdsReport(); }
+function adsDel(i){ if(!confirm('Прибрати кампанію зі списку?')) return; appSettings.adCampaigns.splice(i, 1); scheduleSave(); renderAdsReport(); }
+function renderAdsReport(keepInputs){
+  adsInit();
+  const el = document.getElementById('adsList'); if(!el) return;
+  const rate = parseFloat(document.getElementById('adsRate').value) || appSettings.adUsdRate || 0;
+  const from = document.getElementById('adsFrom').value, to = document.getElementById('adsTo').value;
+  const onlySite = document.getElementById('adsSrc').value === 'site';
+  const inp = 'style="padding:4px 6px;width:100%;box-sizing:border-box;"';
+  if(!keepInputs){
+    document.getElementById('adsCampaigns').innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="text-align:left;"><th style="padding:4px 6px;">Кампанія</th><th style="padding:4px 6px;width:110px;">Витрати, USD</th><th style="padding:4px 6px;">Фрагмент назви набору</th><th></th></tr></thead><tbody>${appSettings.adCampaigns.map((c, i) => `<tr><td style="padding:3px 4px;"><input type="text" ${inp} value="${escapeAttr(c.name)}" onchange="adsSet(${i},'name',this.value)"></td><td style="padding:3px 4px;"><input type="text" ${inp} value="${c.usd}" onchange="adsSet(${i},'usd',this.value)"></td><td style="padding:3px 4px;"><input type="text" ${inp} value="${escapeAttr(c.match)}" onchange="adsSet(${i},'match',this.value)"></td><td style="padding:3px 4px;"><button class="btn btn-sm" onclick="adsDel(${i})">✕</button></td></tr>`).join('')}</tbody></table>`;
+  }
+  const groups = new Map();
+  appSettings.adCampaigns.forEach(c => { const m = String(c.match || '').trim().toLowerCase(); if(!groups.has(m)) groups.set(m, {m, names:[], usd:0}); const g = groups.get(m); g.names.push(c.name); g.usd += Number(c.usd) || 0; });
+  const rows = [];
+  groups.forEach(g => {
+    let ord = new Set(), qty = 0, rev = 0, cost = 0;
+    if(g.m){
+      orders.forEach(o => {
+        const dt = String(o.date || '').slice(0, 10);
+        if(!isLiveOrder(o) || !dt || (from && dt < from) || (to && dt > to)) return;
+        if(onlySite && !(o.siteImported || o.fromSite)) return;
+        (o.items || []).forEach(it => {
+          const k = kitById(it.kitId); if(!k || !String(k.name || '').toLowerCase().includes(g.m)) return;
+          const q = Number(it.qty) || 0; ord.add(o.id); qty += q; rev += q * (Number(it.price) || 0);
+          try{ cost += q * (kitUnitCost(it.kitId, new Set()) || 0); }catch(e){}
+        });
+      });
+    }
+    const spend = g.usd * rate;
+    rows.push({label: g.m ? g.names.join(' + ') : 'Без прив\'язки: ' + g.names.join(', '), m: g.m, orders: ord.size, qty, rev, cost, spend, usd: g.usd});
+  });
+  const tot = rows.reduce((a, r) => ({rev: a.rev + r.rev, cost: a.cost + r.cost, spend: a.spend + r.spend, orders: a.orders + r.orders, usd: a.usd + r.usd}), {rev:0, cost:0, spend:0, orders:0, usd:0});
+  document.getElementById('adsSummary').innerHTML = `Реклама всього: <b>${fmt(tot.usd)}</b> USD ≈ <b>${fmt(tot.spend)}</b> грн (курс ${rate}) · продажі по прив'язаних позиціях: <b>${fmt(tot.rev)}</b> грн · прибуток після собівартості й реклами: <b>${fmt(tot.rev - tot.cost - tot.spend)}</b> грн`;
+  const td = 'style="padding:6px 8px;"', tr = 'style="padding:6px 8px;text-align:right;"';
+  el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);text-align:left;"><th ${td}>Кампанія / товар</th><th ${tr}>Реклама, грн</th><th ${tr}>Замовлень</th><th ${tr}>Шт</th><th ${tr}>Продажі, грн</th><th ${tr}>Собівартість, грн</th><th ${tr}>Прибуток після реклами, грн</th><th ${tr}>Реклама / продажі</th><th ${tr}>Окупність (продажі / реклама)</th></tr></thead><tbody>${rows.map(r => `<tr style="border-bottom:1px solid var(--border);"><td ${td}>${escapeAttr(r.label)}</td><td ${tr}>${fmt(r.spend)}</td><td ${tr}>${r.m ? r.orders : '—'}</td><td ${tr}>${r.m ? r.qty : '—'}</td><td ${tr}>${r.m ? fmt(r.rev) : '—'}</td><td ${tr}>${r.m ? fmt(r.cost) : '—'}</td><td ${tr}>${r.m ? fmt(r.rev - r.cost - r.spend) : fmt(-r.spend)}</td><td ${tr}>${r.m && r.rev ? Math.round(r.spend / r.rev * 100) + '%' : '—'}</td><td ${tr}>${r.m && r.spend ? (r.rev / r.spend).toFixed(1) + '×' : '—'}</td></tr>`).join('')}</tbody></table>`;
+}
+
 function renderCostOrders(){
   const el = document.getElementById('costOrdList'); if(!el) return;
   const minCost = parseFloat(document.getElementById('costOrdMin').value);
