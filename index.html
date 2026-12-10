@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.190 · 10.12.2026 12:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.193 · 10.12.2026 23:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2999,7 +2999,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86190; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86193; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -3031,6 +3031,52 @@ function shadowCheck(){
 }
 
 /* діагностика: що бачить кабінет наборщика (читає data2 з сервера й застосовує ті самі умови, що packer.html) */
+/* друк наклейки ТТН з основної програми (так само, як у кабінеті наборщика) */
+async function printTtnSticker(id){
+  const o = orders.find(x => x.id === id); if(!o) return;
+  const dg = v => String(v || '').replace(/\D/g, '');
+  const upNum = o.ukrTtnNumber ? String(o.ukrTtnNumber) : ((o.deliveryMethod !== 'Самовивіз' && dg(o.ttnNumber).length === 13) ? dg(o.ttnNumber) : '');
+  const isUp = !!(upNum || (o.deliveryMethod === 'Укрпошта' && o.ukrShipmentUuid));
+  const npNum = (!isUp && o.ttnNumber && dg(o.ttnNumber).length !== 13) ? String(o.ttnNumber) : '';
+  if(!isUp && !npNum){ alert('Спершу створіть ТТН (або вкажіть її номер) — тоді наклейку можна друкувати.'); return; }
+  if(!o.labelPrinted && o.paid && Number(o.codAmount) > 0){
+    if(!confirm(`Замовлення оплачене, а в ТТН ще є контроль оплати (${o.codAmount} грн). Після друку НП його вже не змінити. Усе одно друкувати?`)) return;
+  }
+  const mark = () => { if(!o.labelPrinted){ const d = new Date(), z = n => String(n).padStart(2, '0'); o.labelPrinted = true; o.labelPrintedAt = `${z(d.getDate())}.${z(d.getMonth()+1)} ${z(d.getHours())}:${z(d.getMinutes())}`; o.labelPrintedBy = 'адмін'; try{ scheduleSave(); renderOrders(); }catch(e){} } };
+  if(!isUp){
+    if(!npApiKey){ alert('Не вказано ключ API Нової Пошти.'); return; }
+    window.open(`https://my.novaposhta.ua/orders/printMarking100x100/orders[]/${encodeURIComponent(dg(npNum))}/type/pdf/apiKey/${encodeURIComponent(npApiKey)}`, '_blank');
+    mark(); return;
+  }
+  if(!ukrProxyUrl){ alert('Не вказано проксі Укрпошти в налаштуваннях.'); return; }
+  const call = async path => { const res = await fetch(ukrProxyUrl, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({app:'ecom', method:'GET', path, token: ukrToken, bearer: ukrBearer})}); return {res, buf: await res.arrayBuffer()}; };
+  try{
+    if(!o.ukrShipmentUuid){
+      const ttn = dg(upNum); let uuid = '';
+      for(const path of [`/shipments/barcode/${ttn}`, `/shipments/${ttn}`]){
+        const {res, buf} = await call(path); const txt = new TextDecoder().decode(buf);
+        let j = null; try{ j = JSON.parse(txt); }catch(e){}
+        if(j && j.raw && !j.uuid){ try{ j = JSON.parse(j.raw); }catch(e){} }
+        if(res.ok && j && j.uuid){ uuid = String(j.uuid); break; }
+      }
+      if(!uuid) throw new Error('Укрпошта не знайшла відправлення ' + ttn + ' у вашому кабінеті');
+      o.ukrShipmentUuid = uuid; try{ scheduleSave(); }catch(e){}
+    }
+    let blob = null, last = '';
+    for(const size of ['SIZE_100_100', 'SIZE_100x100', 'SIZE_A5', 'SIZE_A4']){
+      const {res, buf} = await call(`/shipments/${o.ukrShipmentUuid}/sticker?size=${size}`);
+      const txt = new TextDecoder().decode(buf);
+      if(!res.ok){ last = res.status + ' ' + txt.slice(0, 120); if(/FormSize|size/i.test(txt)) continue; throw new Error(last); }
+      if(txt.startsWith('%PDF')) blob = new Blob([buf], {type:'application/pdf'});
+      else { const m = txt.match(/JVBER[A-Za-z0-9+\/=]+/); if(m){ const bin = atob(m[0]), arr = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i); blob = new Blob([arr], {type:'application/pdf'}); } }
+      if(blob) break;
+    }
+    if(!blob) throw new Error('Укрпошта не віддала PDF наклейки. ' + last);
+    window.open(URL.createObjectURL(blob), '_blank');
+    mark();
+  }catch(e){ alert('Наклейка Укрпошти: ' + (e && e.message || e)); }
+}
+
 async function whyNotInPacker(id){
   const o = orders.find(x => x.id === id);
   if(!o) return;
@@ -14978,6 +15024,11 @@ function renderAdsReport(keepInputs){
   }
   const groups = new Map();
   appSettings.adCampaigns.forEach(c => { const m = String(c.match || '').trim().toLowerCase(); if(!groups.has(m)) groups.set(m, {m, names:[], usd:0}); const g = groups.get(m); g.names.push(c.name); g.usd += Number(c.usd) || 0; });
+  const perDay = {};
+  orders.forEach(o => { const dt = String(o.date || '').slice(0, 10); if(!isLiveOrder(o) || !dt || (from && dt < from) || (to && dt > to)) return; if(onlySite && !(o.siteImported || o.fromSite)) return; perDay[dt] = (perDay[dt] || 0) + 1; });
+  const dayVals = Object.values(perDay), dayTotal = dayVals.reduce((a, b) => a + b, 0);
+  const dayMax = dayVals.length ? Math.max(...dayVals) : 0, dayMaxKey = Object.keys(perDay).find(k => perDay[k] === dayMax) || '';
+  const dayAvg = dayVals.length ? dayTotal / dayVals.length : 0;
   const rows = [];
   groups.forEach(g => {
     let ord = new Set(), qty = 0, rev = 0, cost = 0;
@@ -14997,9 +15048,9 @@ function renderAdsReport(keepInputs){
     rows.push({label: g.m ? g.names.join(' + ') : 'Без прив\'язки: ' + g.names.join(', '), m: g.m, orders: ord.size, qty, rev, cost, spend, usd: g.usd});
   });
   const tot = rows.reduce((a, r) => ({rev: a.rev + r.rev, cost: a.cost + r.cost, spend: a.spend + r.spend, orders: a.orders + r.orders, usd: a.usd + r.usd}), {rev:0, cost:0, spend:0, orders:0, usd:0});
-  document.getElementById('adsSummary').innerHTML = `Реклама всього: <b>${fmt(tot.usd)}</b> USD ≈ <b>${fmt(tot.spend)}</b> грн (курс ${rate}) · продажі по прив'язаних позиціях: <b>${fmt(tot.rev)}</b> грн · прибуток після собівартості й реклами: <b>${fmt(tot.rev - tot.cost - tot.spend)}</b> грн`;
+  document.getElementById('adsSummary').innerHTML = `Навантаження: <b>${dayTotal}</b> замовлень за період · у середньому <b>${dayAvg.toFixed(1)}</b> на день · найбільше <b>${dayMax}</b> (${escapeAttr(dayMaxKey)})<br>Реклама всього: <b>${fmt(tot.usd)}</b> USD ≈ <b>${fmt(tot.spend)}</b> грн (курс ${rate}) · продажі по прив'язаних позиціях: <b>${fmt(tot.rev)}</b> грн · прибуток після собівартості й реклами: <b>${fmt(tot.rev - tot.cost - tot.spend)}</b> грн`;
   const td = 'style="padding:6px 8px;"', tr = 'style="padding:6px 8px;text-align:right;"';
-  el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);text-align:left;"><th ${td}>Кампанія / товар</th><th ${tr}>Реклама, грн</th><th ${tr}>Замовлень</th><th ${tr}>Шт</th><th ${tr}>Продажі, грн</th><th ${tr}>Собівартість, грн</th><th ${tr}>Прибуток після реклами, грн</th><th ${tr}>Реклама / продажі</th><th ${tr}>Окупність (продажі / реклама)</th></tr></thead><tbody>${rows.map(r => `<tr style="border-bottom:1px solid var(--border);"><td ${td}>${escapeAttr(r.label)}</td><td ${tr}>${fmt(r.spend)}</td><td ${tr}>${r.m ? r.orders : '—'}</td><td ${tr}>${r.m ? r.qty : '—'}</td><td ${tr}>${r.m ? fmt(r.rev) : '—'}</td><td ${tr}>${r.m ? fmt(r.cost) : '—'}</td><td ${tr}>${r.m ? fmt(r.rev - r.cost - r.spend) : fmt(-r.spend)}</td><td ${tr}>${r.m && r.rev ? Math.round(r.spend / r.rev * 100) + '%' : '—'}</td><td ${tr}>${r.m && r.spend ? (r.rev / r.spend).toFixed(1) + '×' : '—'}</td></tr>`).join('')}</tbody></table>`;
+  el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);text-align:left;"><th ${td}>Кампанія / товар</th><th ${tr}>Реклама, грн</th><th ${tr}>Замовлень</th><th ${tr}>Шт</th><th ${tr}>Продажі, грн</th><th ${tr}>Собівартість, грн</th><th ${tr}>Прибуток після реклами, грн</th><th ${tr}>Реклама / продажі</th><th ${tr}>Окупність (продажі / реклама)</th><th ${tr}>Реклама на замовлення, грн</th><th ${tr}>Прибуток на замовлення, грн</th></tr></thead><tbody>${rows.map(r => `<tr style="border-bottom:1px solid var(--border);"><td ${td}>${escapeAttr(r.label)}</td><td ${tr}>${fmt(r.spend)}</td><td ${tr}>${r.m ? r.orders : '—'}</td><td ${tr}>${r.m ? r.qty : '—'}</td><td ${tr}>${r.m ? fmt(r.rev) : '—'}</td><td ${tr}>${r.m ? fmt(r.cost) : '—'}</td><td ${tr}>${r.m ? fmt(r.rev - r.cost - r.spend) : fmt(-r.spend)}</td><td ${tr}>${r.m && r.rev ? Math.round(r.spend / r.rev * 100) + '%' : '—'}</td><td ${tr}>${r.m && r.spend ? (r.rev / r.spend).toFixed(1) + '×' : '—'}</td><td ${tr}>${r.m && r.orders ? fmt(r.spend / r.orders) : '—'}</td><td ${tr}><b>${r.m && r.orders ? fmt((r.rev - r.cost - r.spend) / r.orders) : '—'}</b></td></tr>`).join('')}</tbody></table>`;
 }
 
 function renderCostOrders(){
@@ -16873,6 +16924,7 @@ function orderExpandedHtml(o, num){
           <button class="btn btn-sm" onclick="exportSingleOrderExcel(${o.id})" title="Вивантажити це замовлення в Excel">📊 Excel</button>
           <button class="btn btn-sm" onclick="orderDocChoose(${o.id})" title="Накладна клієнту з цього замовлення: Excel або PDF">🧾 Накладна</button>
           <button class="btn btn-sm" onclick="waybillFromOrder(${o.id}, 'invoice')" title="Рахунок на оплату з цього замовлення (відкриється в «Рахунки та накладні»)">🧮 Рахунок</button>
+          <button class="btn btn-sm" onclick="printTtnSticker(${o.id})" title="Надрукувати наклейку ТТН (НП 100×100; Укрпошта — PDF)">🖨 Наклейка ТТН</button>
           <button class="btn btn-sm" onclick="whyNotInPacker(${o.id})" title="Перевірити, чи це замовлення є на сервері й чому наборщик його показує або ховає">🔎 Чому не в наборщику</button>
           <button class="btn btn-sm" onclick="refreshOrderPrices(${o.id})" title="Підставити поточні ціни продажу з «Товарів» у всі позиції цього замовлення">🔄 Оновити ціни</button>
           <button class="btn-ghost" onclick="removeOrder(${o.id})" aria-label="Видалити замовлення">×</button>
