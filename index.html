@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.196 · 11.12.2026 15:45</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.197 · 11.12.2026 20:50</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -1689,6 +1689,11 @@
       <div style="margin-bottom:10px;"><button class="btn btn-sm" onclick="netDiag()">🩺 Перевірка зв'язку з НП / Укрпоштою / базою</button> <span id="netDiagOut" class="hint" style="margin-left:8px;"></span></div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input type="date" id="senderCheckDate"><button class="btn btn-sm" onclick="renderSenderCheck()">Звірити</button><button class="btn btn-sm" onclick="document.getElementById('senderCheckDate').value=todayStr();renderSenderCheck()">Сьогодні</button></div>
       <div id="senderCheckOut" style="margin-top:10px;"></div>
+      <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--border);">
+        <div style="font-weight:700;margin-bottom:6px;">🖨 Наклейки ТТН за часом друку</div>
+        <button class="btn btn-sm" onclick="renderPrintedLabels()">Показати за цю дату</button>
+        <div id="printedLabelsOut" style="margin-top:8px;"></div>
+      </div>
     </div>
     <div class="delivery-grid" style="margin-bottom:12px;">
       <div><label>Пошук</label><input type="text" id="actLogQ" placeholder="ім'я, №, ТТН, подія…" oninput="renderActLog()"></div>
@@ -3000,7 +3005,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86196; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86197; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -18385,6 +18390,19 @@ async function netDiag(){
   const res = await Promise.all(jobs);
   out.innerHTML = '<br>' + res.map(escapeAttr).join('<br>');
 }
+function renderPrintedLabels(){
+  const inp = document.getElementById('senderCheckDate'), out = document.getElementById('printedLabelsOut');
+  if(!out) return;
+  if(inp && !inp.value) inp.value = todayStr();
+  const D = (inp && inp.value) || todayStr();
+  const [y, m, d] = D.split('-'); const key = `${d}.${m}`;
+  const ttn = o => o.ttnNumber || o.ukrTtnNumber || '';
+  const list = orders.filter(o => o.labelPrinted && String(o.labelPrintedAt || '').startsWith(key))
+    .sort((a, b) => String(a.labelPrintedAt).localeCompare(String(b.labelPrintedAt)));
+  if(!list.length){ out.innerHTML = '<div class="comp-empty">За ' + key + ' роздрукованих наклейок немає (у системі зберігається час друку лише з цього обліку).</div>'; return; }
+  out.innerHTML = `<div style="font-size:13px;margin-bottom:4px;"><b>Роздруковано: ${list.length}</b></div>` + list.map(o => `<div style="padding:5px 0;border-bottom:1px solid var(--border);font-size:13px;"><b>${escapeAttr(String(o.labelPrintedAt).slice(6))}</b> · ТТН ${escapeAttr(ttn(o))} · №${o.id} ${escapeAttr(o.customer || 'Без імені')} <span class="hint">· ${escapeAttr(o.labelPrintedBy || '')}</span></div>`).join('');
+}
+
 function renderSenderCheck(){
   const inp = document.getElementById('senderCheckDate'), out = document.getElementById('senderCheckOut');
   if(!inp || !out) return;
