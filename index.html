@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.201 · 12.12.2026 15:50</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.203 · 12.12.2026 21:00</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -1892,6 +1892,7 @@
         <button class="btn btn-sm" onclick="runSiteImport(true)">Завантажити зараз</button>
         <button class="btn btn-sm" onclick="showSitePriceSync()">🔄 Порівняти ціни з сайтом</button>
         <button class="btn btn-sm" onclick="showSiteSkuMap()">🔗 Зіставити SKU сайту з програмою</button>
+        <button class="btn btn-sm" onclick="showSiteReconcile()">🔍 Звірити з сайтом</button>
       </div>
       <div class="hint" id="siteSyncStatus" style="margin-top:6px;"></div>
     </div></div>
@@ -3006,7 +3007,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86201; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86203; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -21269,6 +21270,121 @@ function siteSkuSuggest(r, rowArticle){
   appSettings.siteStrictMap = old;
   return (g && g !== 'skip') ? {kit:g, how:'вгадано за назвою'} : null;
 }
+/* ---------- звірка замовлень сайту з програмою ---------- */
+let siteRecData = [], siteRecDays = 14;
+function siteRecClose(){ const e = document.getElementById('srcView'); if(e) e.remove(); }
+async function showSiteReconcile(days){
+  const c = siteSyncCfg();
+  if(!c.url){ alert('Спершу вкажіть адресу посередника: «Налаштування» → «🌐 Замовлення з сайту».'); return; }
+  siteRecDays = Number(days) || siteRecDays || 14;
+  let box = document.getElementById('srcView');
+  if(!box){
+    box = document.createElement('div'); box.id = 'srcView';
+    box.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:20px;';
+    box.onclick = e => { if(e.target === box) box.remove(); };
+    box.innerHTML = '<div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px;max-width:1100px;width:100%;margin:auto;"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><strong>🔍 Звірка замовлень: сайт ↔ програма</strong><span><select id="srcDays" onchange="showSiteReconcile(this.value)"><option value="3">3 дні</option><option value="7">7 днів</option><option value="14">14 днів</option><option value="30">30 днів</option><option value="60">60 днів</option></select> <button class="btn btn-sm" type="button" onclick="siteRecClose()">✕</button></span></div><div id="srcBody" class="hint" style="margin-top:10px;"></div></div>';
+    document.body.appendChild(box);
+  }
+  const sel = document.getElementById('srcDays'); if(sel) sel.value = String(siteRecDays);
+  const body = document.getElementById('srcBody'); body.textContent = 'Завантажую замовлення сайту за ' + siteRecDays + ' дн.…';
+  try{
+    const since = new Date(Date.now() - siteRecDays * 86400000).toISOString();
+    let cursor = null, all = [];
+    for(let page = 0; page < 30; page++){
+      const q = cursor ? `cursor=${encodeURIComponent(cursor)}&limit=200` : `updatedSince=${encodeURIComponent(since)}&limit=200`;
+      const d = await siteApiGet('/orders?' + q);
+      all = all.concat(d.data || []);
+      if(!(d.page && d.page.hasMore && d.page.nextCursor)) break;
+      cursor = d.page.nextCursor;
+    }
+    const cutoff = new Date(Date.now() - siteRecDays * 86400000).toISOString().slice(0, 10);
+    const seen = new Set();
+    siteRecData = all.filter(so => { if(!so || seen.has(so.id)) return false; seen.add(so.id); const d = siteLocalDate(so.createdAt); return !d || d >= cutoff; })
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    siteRecRender();
+  }catch(e){
+    body.textContent = 'Не вдалося завантажити замовлення сайту: ' + (e && e.message || e);
+  }
+}
+function siteRecClassify(so){
+  const lo = orders.find(x => x.siteId === so.id);
+  const total = Number(so.total) || 0;
+  if(lo){
+    const lt = calcOrder(lo).total;
+    if(total > 0 && Math.abs(lt - total) > 1) return {kind:'sum', lo, note:`сума: у програмі ${fmt(lt)} грн, на сайті ${fmt(total)} грн`};
+    return {kind:'ok', lo};
+  }
+  const deleted = Array.isArray(appSettings.siteDeletedIds) && appSettings.siteDeletedIds.includes(so.id);
+  if(so.removed || so.hidden || so.test) return {kind:'skip', note:'службове/приховане на сайті'};
+  if(siteIsCancelled(so)) return {kind:'skip', note:'скасовано на сайті'};
+  if(['card','chast','privat'].includes(so.payMethod) && !['paid','hold'].includes(so.payStatus)) return {kind:'skip', note:'онлайн-оплата не завершена'};
+  const m = findLocalMatchForSite(so);
+  if(m) return {kind:'link', lo: m, note:`є схоже замовлення №${m.id} без прив'язки до сайту`};
+  if(deleted) return {kind:'miss', canAdd:true, note:'ви видалили це замовлення в програмі'};
+  const sd = siteLocalDate(so.createdAt);
+  const age = sd ? (Date.now() - new Date(sd + 'T12:00:00').getTime()) / 86400000 : 0;
+  if(!archiveOk) return {kind:'miss', canAdd:true, note:'архів не прочитано — автоімпорт не створює замовлень'};
+  if(age > 10) return {kind:'miss', canAdd:true, note:'старше 10 днів — автоімпорт свідомо пропускає'};
+  return {kind:'miss', canAdd:true, note:'не завантажилось (спробуйте «Завантажити зараз» або додайте тут)'};
+}
+function siteRecRender(){
+  const body = document.getElementById('srcBody'); if(!body) return;
+  const rows = siteRecData.map(so => ({so, ...siteRecClassify(so)}));
+  const cnt = k => rows.filter(r => r.kind === k).length;
+  const ids = new Set(siteRecData.map(s => s.id));
+  const cutoff = new Date(Date.now() - siteRecDays * 86400000).toISOString().slice(0, 10);
+  const orphan = orders.filter(o => o.siteId && !ids.has(o.siteId) && (o.date || '') >= cutoff && o.status !== 'Скасовано');
+  const esc = escapeAttr;
+  const tr = cells => '<tr>' + cells.map(c => '<td style="padding:5px 8px;border-bottom:1px solid var(--border);vertical-align:top;">' + c + '</td>').join('') + '</tr>';
+  const th = (arr) => '<tr style="text-align:left;color:var(--text-muted);">' + arr.map(a => '<th style="padding:5px 8px;">' + a + '</th>').join('') + '</tr>';
+  const who = so => esc((so.name || so.phone || '—') + '') + (so.phone && so.name ? '<br><span class="hint">' + esc(so.phone) + '</span>' : '');
+  const dt = so => { const d = siteLocalDate(so.createdAt); return d ? d.split('-').reverse().slice(0, 2).join('.') : '—'; };
+  let h = `<div style="margin-bottom:10px;">Замовлень на сайті за період: <b>${rows.length}</b> · є в програмі: <b>${cnt('ok')}</b> · сума відрізняється: <b>${cnt('sum')}</b> · не прив'язані: <b>${cnt('link')}</b> · відсутні: <b style="color:${cnt('miss') ? 'var(--danger)' : 'var(--cardamom)'};">${cnt('miss')}</b> · пропущено свідомо: <b>${cnt('skip')}</b></div>`;
+  const sect = (title, list, cols, rowFn, emptyOk) => {
+    h += `<div style="font-weight:600;margin:14px 0 4px;">${title} (${list.length})</div>`;
+    if(!list.length){ h += `<div class="hint">${emptyOk || 'Немає ✅'}</div>`; return; }
+    h += '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">' + th(cols) + list.map(rowFn).join('') + '</table></div>';
+  };
+  sect('❌ Є на сайті, немає в програмі', rows.filter(r => r.kind === 'miss'), ['№ сайту', 'Дата', 'Клієнт', 'Сума', 'Оплата', 'Причина', ''],
+    r => tr([esc(String(r.so.no || r.so.id)), dt(r.so), who(r.so), fmt(Number(r.so.total) || 0) + ' грн', esc(SITE_PAY_LABELS[r.so.payMethod] || r.so.payMethod || '—'), esc(r.note), r.canAdd ? `<button class="btn btn-sm btn-primary" type="button" onclick="siteRecAdd('${esc(String(r.so.id))}')">Додати</button>` : '']),
+    'Усі замовлення сайту є в програмі ✅');
+  sect('🔗 Є схоже замовлення без прив\'язки', rows.filter(r => r.kind === 'link'), ['№ сайту', 'Дата', 'Клієнт', 'Сума', 'Що знайдено', ''],
+    r => tr([esc(String(r.so.no || r.so.id)), dt(r.so), who(r.so), fmt(Number(r.so.total) || 0) + ' грн', esc(r.note), `<button class="btn btn-sm" type="button" onclick="siteRecLink('${esc(String(r.so.id))}')">Прив'язати</button>`]));
+  sect('⚠️ Сума відрізняється', rows.filter(r => r.kind === 'sum'), ['№ сайту', 'Дата', 'Клієнт', 'Замовлення', 'Розбіжність'],
+    r => tr([esc(String(r.so.no || r.so.id)), dt(r.so), who(r.so), '№' + r.lo.id, esc(r.note)]), 'Суми збігаються ✅');
+  sect('❓ Є в програмі як «з сайту», але на сайті за період не знайдено', orphan, ['Замовлення', 'Дата', 'Клієнт', 'Сума'],
+    o => tr(['№' + o.id + (o.siteNo ? ' (сайт ' + esc(String(o.siteNo)) + ')' : ''), esc(o.date || ''), esc(o.customer || ''), fmt(calcOrder(o).total) + ' грн']), 'Немає ✅');
+  const skip = rows.filter(r => r.kind === 'skip');
+  if(skip.length){
+    h += `<details style="margin-top:14px;"><summary style="cursor:pointer;">Пропущено свідомо (${skip.length}) — скасовані, неоплачені онлайн, службові</summary><div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">` + th(['№ сайту', 'Дата', 'Клієнт', 'Сума', 'Чому']) + skip.map(r => tr([esc(String(r.so.no || r.so.id)), dt(r.so), who(r.so), fmt(Number(r.so.total) || 0) + ' грн', esc(r.note)])).join('') + '</table></div></details>';
+  }
+  h += '<div class="hint" style="margin-top:12px;">Звірка порівнює замовлення сайту, створені за вибраний період, із записами в програмі за номером сайту. Кнопка «Додати» створює замовлення так само, як автоімпорт, і спитає про невідомі товари.</div>';
+  body.innerHTML = h;
+}
+async function siteRecAdd(id){
+  const so = siteRecData.find(x => String(x.id) === String(id)); if(!so) return;
+  if(orders.some(x => x.siteId === so.id)){ siteRecRender(); return; }
+  if(sessionLocked){ alert('Ця вкладка неактивна — зміни тут не збережуться. Зробіть це в активній вкладці.'); return; }
+  if(!confirm(`Додати замовлення сайту №${so.no || so.id} (${so.name || so.phone || 'клієнт'}, ${fmt(Number(so.total) || 0)} грн) у програму?`)) return;
+  if(Array.isArray(appSettings.siteDeletedIds)) appSettings.siteDeletedIds = appSettings.siteDeletedIds.filter(x => x !== so.id);
+  await resolveSiteKits([so]);
+  if(orders.some(x => x.siteId === so.id)) return;
+  const o = newOrderDefaults(allocOrderId());
+  siteFillOrder(o, so);
+  orders.push(o);
+  ensureClientForOrder(o);
+  try{ autoUpdateWeightSilently(o.id); }catch(e){}
+  try{ renderOrders(); renderOrdersSummary(); }catch(e){}
+  scheduleSave();
+  siteRecRender();
+}
+function siteRecLink(id){
+  const so = siteRecData.find(x => String(x.id) === String(id)); if(!so) return;
+  const m = findLocalMatchForSite(so); if(!m){ siteRecRender(); return; }
+  m.siteId = so.id; m.siteNo = so.no || ''; m.fromSite = true;
+  scheduleSave(); try{ renderOrders(); }catch(e){}
+  siteRecRender();
+}
 async function showSiteSkuMap(){
   const old = document.getElementById('sskView'); if(old) old.remove();
   const box = document.createElement('div'); box.id = 'sskView';
@@ -21473,12 +21589,24 @@ function siteFillOrder(o, so){
   if(total > 0 && sub - total > 0.5 && !skipped.length){ o.discountType = 'amount'; o.discountValue = Math.round((sub - total) * 100) / 100; }
   o.paid = so.payStatus === 'paid';
   o.codAmount = (so.payMethod === 'cod' && !o.paid) ? total : '';
+  siteApplyFreeShip(o, so);
   const notes = [`🌐 Сайт №${so.no || so.id}`];
   if(so.payMethod) notes.push('Оплата: ' + (SITE_PAY_LABELS[so.payMethod] || so.payMethod) + (so.payStatus === 'paid' ? ' (оплачено)' : ''));
   if(so.comment) notes.push('Коментар: ' + so.comment);
   if(skipped.length) notes.push('⚠️ Не додано товари: ' + skipped.join('; '));
   o.notes = notes.join('\n');
   o.collapsed = true;
+}
+// платник доставки для замовлень з сайту: сума ≥ порогу безкоштовної доставки → «за наш рахунок».
+// Працює й тоді, коли ТТН уже створив сайт (звичайна applyFreeShipping за наявної ТТН платника не чіпає).
+function siteApplyFreeShip(o, so){
+  const th = Number(appSettings.freeShipThreshold) || 0;
+  if(!th || !o || o.payerManual || o.payerType === 'Відправник' || o.deliveryMethod === 'Самовивіз') return false;
+  const total = Math.max(calcOrder(o).total, Number(so && so.total) || 0);
+  if(total < th) return false;
+  o.payerType = 'Відправник'; o.payerAuto = true;
+  try{ syncPayerUi(o); }catch(e){}
+  return true;
 }
 // дозаповнює порожні поля (ім'я, телефон, адреса, коментар) — для замовлень, завантажених, поки ключу сайту
 // ще не були дозволені «особисті дані». Нічого, що вже заповнено в програмі, не перезаписує.
@@ -21612,6 +21740,7 @@ async function runSiteImport(manual){
           o.status = 'Скасовано'; o.notes = (o.notes ? o.notes + '\n' : '') + '⚠️ На сайті замовлення скасовано' + (so.removed ? ' (оплата не відбулась)' : ''); ch = true;
         }
         if(so.payStatus === 'paid' && !o.paid){ o.paid = true; o.paidVia = 'site'; o.codAmount = ''; ch = true; }
+        if(o.siteImported && siteApplyFreeShip(o, so)) ch = true;
         if(so.version) o.siteVersion = so.version;
         if(ch) updated++;
       } else if(siteOrderReady(so) && !siteIsCancelled(so)){
