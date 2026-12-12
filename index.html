@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.197 · 11.12.2026 20:50</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.200 · 12.12.2026 09:35</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -1223,6 +1223,7 @@
   </div>
   <div id="rb-blacklist" style="display:none;margin-bottom:18px;">
     <p class="hint" style="margin:0 0 8px;">Сюди автоматично потрапляють усі телефони з повернень (статус «Повернено» або повернена НП/Укрпошта). Якщо повернення не з вини клієнта — натисни «Не вважати». Також можна додати номер вручну.</p>
+    <div style="margin:0 0 10px;"><button class="btn btn-sm" onclick="blacklistExportVcf()">📇 Експорт у контакти телефону (.vcf)</button> <span class="hint">для GetContact: імпортуй файл у контакти телефону, і номери збережуться з тегом у назві</span></div>
     <div class="delivery-grid" style="margin-bottom:8px;">
       <div><label>Телефон</label><input type="text" id="blNewPhone" placeholder="0671234567"></div>
       <div><label>Імʼя</label><input type="text" id="blNewName"></div>
@@ -3005,7 +3006,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86197; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86200; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -10965,26 +10966,42 @@ async function syncUkrStatus(orderId){
 // Повертає {ok, error, checked, shipped, delivered, paid, returned} або {ok:false, error, skipped:true} якщо немає ключа/даних.
 async function syncAllUkrStatusesQuiet(){
   if(!ukrBearer) return {ok:false, skipped:true, error:'Не вказано Bearer Укрпошти'};
-  const withTtn = orders.filter(o => o.deliveryMethod==='Укрпошта' && o.ukrTtnNumber && !isArchived(o));
-  if(withTtn.length === 0) return {ok:true, checked:0, shipped:0, delivered:0, paid:0, returned:0, completedList:[]};
+  const all = orders.filter(o => o.deliveryMethod==='Укрпошта' && o.ukrTtnNumber && !isArchived(o));
+  // штрихкод Укрпошти — рівно 13 цифр; з кривим номером весь пакетний запит відхиляється
+  const withTtn = all.filter(o => String(o.ukrTtnNumber).replace(/\D/g, '').length === 13);
+  const badFmt = all.filter(o => !withTtn.includes(o));
+  if(all.length === 0) return {ok:true, checked:0, shipped:0, delivered:0, paid:0, returned:0, completedList:[], notFound:[]};
   try{
     let justShipped=0, justDelivered=0, justReturned=0, justPaid=0;
-    const completedList = [];
+    const completedList = [], notFound = badFmt.map(o => String(o.ukrTtnNumber));
+    const apply = (o, item) => {
+      const res = applyUkrStatus(o, item);
+      if(res.shipped) justShipped++;
+      if(res.delivered) justDelivered++;
+      if(res.returned) justReturned++;
+      if(res.paid) justPaid++;
+      if(res.completed) completedList.push({customer: o.customer || 'Без імені', ttn: o.ukrTtnNumber});
+    };
     for(let i=0; i<withTtn.length; i+=100){
       const chunk = withTtn.slice(i, i+100);
-      const barcodes = chunk.map(o => o.ukrTtnNumber);
-      const data = await ukrTrackingApiCall('/statuses/last', 'POST', barcodes);
-      chunk.forEach(o => {
-        const item = (Array.isArray(data)?data:[]).find(d => d.barcode === o.ukrTtnNumber);
-        const res = applyUkrStatus(o, item);
-        if(res.shipped) justShipped++;
-        if(res.delivered) justDelivered++;
-        if(res.returned) justReturned++;
-        if(res.paid) justPaid++;
-        if(res.completed) completedList.push({customer: o.customer || 'Без імені', ttn: o.ukrTtnNumber});
-      });
+      try{
+        const data = await ukrTrackingApiCall('/statuses/last', 'POST', chunk.map(o => o.ukrTtnNumber));
+        chunk.forEach(o => apply(o, (Array.isArray(data)?data:[]).find(d => d.barcode === o.ukrTtnNumber)));
+      }catch(err){
+        // один невідомий номер валить увесь пакет («Shipment not found») — перевіряємо по одному й збираємо ненайдені
+        if(!/not found|не знайден|404/i.test(String(err && err.message))) throw err;
+        for(const o of chunk){
+          try{
+            const d = await ukrTrackingApiCall(`/statuses/last?barcode=${encodeURIComponent(o.ukrTtnNumber)}`);
+            apply(o, Array.isArray(d) ? d[0] : d);
+          }catch(e2){
+            if(/not found|не знайден|404/i.test(String(e2 && e2.message))) notFound.push(String(o.ukrTtnNumber));
+            else throw e2;
+          }
+        }
+      }
     }
-    return {ok:true, checked:withTtn.length, shipped:justShipped, delivered:justDelivered, paid:justPaid, returned:justReturned, completedList};
+    return {ok:true, checked:withTtn.length, shipped:justShipped, delivered:justDelivered, paid:justPaid, returned:justReturned, completedList, notFound};
   }catch(err){
     return {ok:false, error: err.message};
   }
@@ -11000,7 +11017,7 @@ async function syncAllUkrStatuses(){
   scheduleSave();
   const tsModal = document.getElementById('todayShipmentsModal');
   if(tsModal && tsModal.style.display !== 'none') renderTodayShipmentsModal();
-  let msg = `Перевірено ${res.checked} активних декларацій Укрпошти (без архіву). «Відправлено»: ${res.shipped}. «Доставлено»: ${res.delivered}. «Оплачено»: ${res.paid}. Повернень: ${res.returned}.`;
+  let msg = (res.notFound && res.notFound.length ? `⚠ Укрпошта не знайшла ТТН (перевірте номер або чи створена декларація): ${res.notFound.join(', ')}\n\n` : '') + `Перевірено ${res.checked} активних декларацій Укрпошти (без архіву). «Відправлено»: ${res.shipped}. «Доставлено»: ${res.delivered}. «Оплачено»: ${res.paid}. Повернень: ${res.returned}.`;
   if(res.completedList && res.completedList.length){
     msg += `\n\nДоставлено й оплачено (${res.completedList.length}):\n` + res.completedList.map(c => `${c.customer} — ${c.ttn}`).join('\n');
   }
@@ -12317,7 +12334,8 @@ async function runAutoSyncDelivery(reason){
     const errs = [];
     if(!npRes.ok && !npRes.skipped) errs.push('НП: ' + npRes.error);
     if(!ukrRes.ok && !ukrRes.skipped) errs.push('Укрпошта: ' + ukrRes.error);
-    setAutoSyncInfo(errs.length ? `Статуси: помилка (${errs.join('; ')})` : `Статуси доставки оновлено о ${hhmm}${sentNote}`);
+    const nfNote = (ukrRes && ukrRes.notFound && ukrRes.notFound.length) ? ` · Укрпошта не знає ТТН: ${ukrRes.notFound.slice(0, 5).join(', ')}${ukrRes.notFound.length > 5 ? '…' : ''}` : '';
+    setAutoSyncInfo(errs.length ? `Статуси: помилка (${errs.join('; ')})` : `Статуси доставки оновлено о ${hhmm}${sentNote}${nfNote}`);
   }catch(err){
     setAutoSyncInfo('Статуси: помилка — ' + err.message);
   }finally{
@@ -18339,8 +18357,8 @@ function blacklistEntries(force){
   orders.forEach(o => {
     if(!(o.npReturned || o.pkReturned || o.status === 'Повернено')) return;
     const k = blPhoneKey(o.phone); if(!k || blacklistExempt.includes(k)) return;
-    const e = map.get(k) || {key:k, phone:o.phone, name:o.customer||'', reason:'', returns:0, last:'', auto:true};
-    e.returns++; const d = String(o.returnDate || o.date || '').slice(0,10); if(d > e.last) e.last = d;
+    const e = map.get(k) || {key:k, phone:o.phone, name:o.customer||'', reason:'', returns:0, noPickup:0, last:'', auto:true};
+    e.returns++; if(o.npReturned || o.pkReturned) e.noPickup = (e.noPickup || 0) + 1; const d = String(o.returnDate || o.date || '').slice(0,10); if(d > e.last) e.last = d;
     map.set(k, e);
   });
   blacklist.forEach(b => {
@@ -18348,13 +18366,30 @@ function blacklistEntries(force){
     if(e){ e.manual = b; e.reason = b.reason || e.reason; }
     else map.set(b.key, {key:b.key, phone:b.phone, name:b.name||'', reason:b.reason||'', returns:0, last:b.date||'', auto:false, manual:b});
   });
+  map.forEach(e => { if(!e.reason && e.noPickup) e.reason = 'не забирає посилки'; });
   _blCache = map; _blTs = Date.now();
   return map;
+}
+function blacklistExportVcf(){
+  const rows = [...blacklistEntries(true).values()].filter(e => e.phone);
+  if(!rows.length){ alert('Чорний список порожній.'); return; }
+  const esc = t => String(t || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, ' ');
+  const norm = ph => { const d = String(ph).replace(/\D/g, ''); if(d.length === 12 && d.startsWith('380')) return '+' + d; if(d.length === 10 && d.startsWith('0')) return '+38' + d; return d.length >= 9 ? '+' + d : String(ph); };
+  const vc = rows.map(e => {
+    const tag = e.noPickup ? 'Не забирає посилки' : 'Чорний список';
+    const nm = `${tag}${e.name ? ' · ' + e.name : ''}`;
+    return `BEGIN:VCARD\r\nVERSION:3.0\r\nFN:${esc(nm)}\r\nN:${esc(nm)};;;;\r\nTEL;TYPE=CELL:${norm(e.phone)}\r\nNOTE:${esc((e.reason || tag) + (e.returns ? '; повернень: ' + e.returns : ''))}\r\nEND:VCARD`;
+  }).join('\r\n') + '\r\n';
+  const blob = new Blob([vc], {type: 'text/vcard;charset=utf-8'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `chorny-spysok_${todayStr()}.vcf`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 function blacklistFind(phone){ const k = blPhoneKey(phone); return k ? (blacklistEntries().get(k) || null) : null; }
 function blBadgeHtml(o){
   const e = blacklistFind(o && o.phone); if(!e) return '';
-  return `<span class="status-badge" title="Чорний список: ${escapeAttr(e.returns ? 'повернень: '+e.returns : (e.reason||'додано вручну'))}" style="background:#7a1f1f;color:#fff;font-weight:700;">⛔ ЧС</span>`;
+  const txt = e.noPickup ? `⛔ не забирає посилки${e.noPickup > 1 ? ' ×' + e.noPickup : ''}` : '⛔ ЧС';
+  return `<span class="status-badge" title="Чорний список: ${escapeAttr(e.returns ? 'повернень: '+e.returns : (e.reason||'додано вручну'))}" style="background:#7a1f1f;color:#fff;font-weight:700;">${txt}</span>`;
 }
 function blGuard(o){
   const e = blacklistFind(o && o.phone); if(!e) return true;
@@ -18472,7 +18507,7 @@ function clientCollapsedHtml(c){
     <div class="kit-card kit-card-collapsed" data-client="${c.id}">
       <div class="kit-collapsed-row">
         <div class="kit-collapsed-info">
-          <strong>${escapeAttr(c.name || 'Без імені')}</strong>${isRegularClient(c) ? ' <span title="Постійний клієнт" style="color:var(--saffron);">⭐</span>' : ''}
+          <strong>${escapeAttr(c.name || 'Без імені')}</strong>${isRegularClient(c) ? ' <span title="Постійний клієнт" style="color:var(--saffron);">⭐</span>' : ''} ${blBadgeHtml({phone: c.phone})}
           <span class="hint">${escapeAttr(c.phone||'')} · ${stats.count} замовл. · ${fmt(stats.total)} грн</span>
         </div>
         <div class="kit-collapsed-actions">
