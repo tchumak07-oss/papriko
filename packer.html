@@ -77,7 +77,7 @@
 
 <div id="app" style="display:none;">
   <header>
-    <h1>📦 Наборщик <small id="packerVer" style="font-size:11px;font-weight:400;opacity:.6;margin-left:6px;">v1.6 · 12.12.2026 16:20</small></h1>
+    <h1>📦 Наборщик <small id="packerVer" style="font-size:11px;font-weight:400;opacity:.6;margin-left:6px;">v1.7 · 12.12.2026 16:45</small></h1>
     <button class="chip" id="soundBtn" onclick="toggleSound()">🔕 Звук вимкнено</button>
     <button class="chip" id="refreshBtn" onclick="refreshStatuses(true)">🔄 Оновити</button>
     <span class="sync" id="syncLbl">Підключення…</span>
@@ -135,6 +135,7 @@
       <div class="muted">Скільки яких товарів треба зібрати по всіх невідправлених замовленнях. Натисни на товар — побачиш, у яких замовленнях і для яких клієнтів.</div>
       <div class="row">
         <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pickOnlyTodo" onchange="renderPick()"> Лише ще не зібрані</label>
+        <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pickExpand" onchange="renderPick()"> Розкласти набори на складові</label>
         <button class="btn sm ghost" onclick="copyPick()">📋 Скопіювати список</button>
       </div>
       <div class="muted" id="pickCounts"></div>
@@ -728,20 +729,68 @@ function pickData(){
   const rows = [...map.entries()].map(([id, e]) => Object.assign({id}, e)).sort((a, b) => a.name.localeCompare(b.name, 'uk'));
   return {open, rows, onlyTodo};
 }
+/* розкладання набору на складові: набори-складові (refType 'kit') -> готові товари, решта -> інгредієнти й тара з каталогу */
+function pickExpandKit(kitId, mult, acc, visited){
+  visited = visited || new Set();
+  if(visited.has(kitId)) return;
+  const k = kitById(kitId); if(!k){ acc.kits[kitId] = (acc.kits[kitId] || 0) + mult; acc.names[kitId] = acc.names[kitId] || '(товар видалено)'; return; }
+  const comps = Array.isArray(k.components) ? k.components : [];
+  const kitComps = comps.filter(c => (c.refType || 'catalog') === 'kit');
+  const nv = new Set(visited); nv.add(kitId);
+  if(!kitComps.length){ acc.kits[kitId] = (acc.kits[kitId] || 0) + mult; acc.names[kitId] = k.name; acc.sku[kitId] = k.sku || ''; }
+  comps.forEach(c => {
+    const amt = (Number(c.amount) || 0) * mult;
+    if((c.refType || 'catalog') === 'kit') pickExpandKit(c.catalogId, amt, acc, nv);
+    else acc.cat[c.catalogId] = (acc.cat[c.catalogId] || 0) + amt;
+  });
+}
+function pickQty(amt, unit){
+  amt = Number(amt) || 0;
+  if(unit === 'кг'){ const g = Math.round(amt * 1000 * 10) / 10; return amt < 1 ? String(g).replace('.', ',') + ' г' : String(Math.round(amt * 1000) / 1000).replace('.', ',') + ' кг'; }
+  return String(Math.round(amt * 100) / 100).replace('.', ',') + (unit ? ' ' + unit : '');
+}
+function pickRowsHtml(rows, idPrefix, fmtQty){
+  return '<table style="width:100%;border-collapse:collapse;margin-top:8px;">' + rows.map(r => {
+    const sub = r.rows.map(x => `<div style="padding:3px 0;"><b>№${esc(x.o.id)}</b> ${esc(x.o.customer || 'Без імені')}${x.o.phone ? ' · ' + esc(x.o.phone) : ''} · <b>×${esc(fmtQty(x.q))}</b>${x.o.packed ? ' <span style="color:var(--teal);">✓ зібрано</span>' : ''}${ttnOf(x.o) ? ' · ТТН ' + esc(ttnOf(x.o)) : ''}</div>`).join('');
+    return `<tr style="cursor:pointer;border-bottom:1px solid var(--line, #3a3128);" onclick="togglePick('${idPrefix}${r.id}')"><td style="padding:8px 6px;">▸ ${esc(r.name)}${r.sku ? ' <span class="muted">(' + esc(r.sku) + ')</span>' : ''}</td><td style="padding:8px 6px;text-align:right;font-weight:700;font-size:18px;">${esc(fmtQty(r.qty))}</td><td style="padding:8px 6px;text-align:right;" class="muted">${r.rows.length} зам.</td></tr><tr id="pick-${idPrefix}${r.id}" style="display:none;"><td colspan="3" style="padding:4px 14px 10px;font-size:14px;">${sub}</td></tr>`;
+  }).join('') + '</table>';
+}
+function pickExpanded(d){
+  const kitMap = new Map(), catMap = new Map();
+  d.open.forEach(o => (o.items || []).forEach(it => {
+    const q = Number(it.qty) || 0; if(!q) return;
+    const acc = {kits: {}, cat: {}, names: {}, sku: {}};
+    pickExpandKit(it.kitId, q, acc);
+    Object.entries(acc.kits).forEach(([id, n]) => { const e = kitMap.get(id) || {id, name: acc.names[id], sku: acc.sku[id] || '', qty: 0, rows: []}; e.qty += n; e.rows.push({o, q: n}); kitMap.set(id, e); });
+    Object.entries(acc.cat).forEach(([cid, n]) => { const c = catalog.find(x => String(x.id) === String(cid)); const e = catMap.get(cid) || {id: cid, name: c ? c.name : '(позиція видалена)', unit: c ? c.unit : '', cat: c ? c.category : '', sku: '', qty: 0, rows: []}; e.qty += n; e.rows.push({o, q: n}); catMap.set(cid, e); });
+  }));
+  const byName = (a, b) => a.name.localeCompare(b.name, 'uk');
+  const kitRows = [...kitMap.values()].sort(byName);
+  const cats = [...catMap.values()];
+  return {kitRows, pack: cats.filter(r => r.cat === 'Упаковка').sort(byName), ing: cats.filter(r => r.cat !== 'Упаковка').sort(byName)};
+}
 function renderPick(){
   const d = pickData();
+  const expand = !!($('pickExpand') && $('pickExpand').checked);
   const total = d.rows.reduce((a, r) => a + r.qty, 0);
   $('pickCounts').textContent = `Замовлень: ${d.open.length} · позицій: ${d.rows.length} · усього штук: ${total}` + (d.onlyTodo ? ' · лише не зібрані' : '');
   if(!d.rows.length){ $('pickList').innerHTML = '<div class="muted" style="margin-top:10px;">Збирати нічого не треба. ✓</div>'; return; }
-  $('pickList').innerHTML = '<table style="width:100%;border-collapse:collapse;margin-top:8px;">' + d.rows.map(r => {
-    const sub = r.rows.map(x => `<div style="padding:3px 0;"><b>№${esc(x.o.id)}</b> ${esc(x.o.customer || 'Без імені')}${x.o.phone ? ' · ' + esc(x.o.phone) : ''} · <b>×${x.q}</b>${x.o.packed ? ' <span style="color:var(--teal);">✓ зібрано</span>' : ''}${ttnOf(x.o) ? ' · ТТН ' + esc(ttnOf(x.o)) : ''}</div>`).join('');
-    return `<tr style="cursor:pointer;border-bottom:1px solid var(--line, #3a3128);" onclick="togglePick('${r.id}')"><td style="padding:8px 6px;">▸ ${esc(r.name)}${r.sku ? ' <span class="muted">(' + esc(r.sku) + ')</span>' : ''}</td><td style="padding:8px 6px;text-align:right;font-weight:700;font-size:18px;">${r.qty}</td><td style="padding:8px 6px;text-align:right;" class="muted">${r.rows.length} зам.</td></tr><tr id="pick-${esc(r.id)}" style="display:none;"><td colspan="3" style="padding:4px 14px 10px;font-size:14px;">${sub}</td></tr>`;
-  }).join('') + '</table>';
+  if(!expand){ $('pickList').innerHTML = pickRowsHtml(d.rows, 'o', n => n); return; }
+  const x = pickExpanded(d);
+  const unitOf = r => (n => pickQty(n, r.unit));
+  const catHtml = rows => rows.map(r => pickRowsHtml([r], 'c', unitOf(r))).join('');
+  $('pickList').innerHTML =
+    '<div class="muted" style="margin-top:10px;font-weight:700;">Готові товари (набори розкладено на складові)</div>' + pickRowsHtml(x.kitRows, 'k', n => n) +
+    '<div class="muted" style="margin-top:14px;font-weight:700;">Інгредієнти</div>' + (x.ing.length ? catHtml(x.ing) : '<div class="muted">—</div>') +
+    '<div class="muted" style="margin-top:14px;font-weight:700;">Тара й упаковка</div>' + (x.pack.length ? catHtml(x.pack) : '<div class="muted">—</div>');
 }
 function togglePick(id){ const r = document.getElementById('pick-' + id); if(r) r.style.display = r.style.display === 'none' ? '' : 'none'; }
 function copyPick(){
   const d = pickData();
-  const text = d.rows.map(r => `${r.name} — ${r.qty}\n` + r.rows.map(x => `   №${x.o.id} ${x.o.customer || 'Без імені'}${x.o.phone ? ' ' + x.o.phone : ''} ×${x.q}`).join('\n')).join('\n');
+  const exp = !!($('pickExpand') && $('pickExpand').checked);
+  let text;
+  if(exp){ const x = pickExpanded(d); const f = (rs, fq) => rs.map(r => `${r.name} — ${fq(r)}\n` + r.rows.map(y => `   №${y.o.id} ${y.o.customer || 'Без імені'}${y.o.phone ? ' ' + y.o.phone : ''} ×${fq({qty: y.q, unit: r.unit})}`).join('\n')).join('\n'); text = 'ГОТОВІ ТОВАРИ\n' + f(x.kitRows, r => r.qty) + '\n\nІНГРЕДІЄНТИ\n' + f(x.ing, r => pickQty(r.qty, r.unit)) + '\n\nТАРА\n' + f(x.pack, r => pickQty(r.qty, r.unit)); }
+  else text = d.rows.map(r => `${r.name} — ${r.qty}\n` + r.rows.map(x => `   №${x.o.id} ${x.o.customer || 'Без імені'}${x.o.phone ? ' ' + x.o.phone : ''} ×${x.q}`).join('\n')).join('\n');
   const done = () => { try{ toast('Список скопійовано'); }catch(e){ alert('Скопійовано'); } };
   if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => alert(text)); else alert(text);
 }
