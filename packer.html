@@ -77,7 +77,7 @@
 
 <div id="app" style="display:none;">
   <header>
-    <h1>📦 Наборщик <small id="packerVer" style="font-size:11px;font-weight:400;opacity:.6;margin-left:6px;">v1.5 · 28.11.2026 14:20</small></h1>
+    <h1>📦 Наборщик <small id="packerVer" style="font-size:11px;font-weight:400;opacity:.6;margin-left:6px;">v1.6 · 12.12.2026 16:20</small></h1>
     <button class="chip" id="soundBtn" onclick="toggleSound()">🔕 Звук вимкнено</button>
     <button class="chip" id="refreshBtn" onclick="refreshStatuses(true)">🔄 Оновити</button>
     <span class="sync" id="syncLbl">Підключення…</span>
@@ -85,6 +85,7 @@
   <div class="tabs">
     <button class="tab on" id="tabOrders" onclick="setTab('orders')">Замовлення</button>
     <button class="tab" id="tabArchive" onclick="setTab('archive')">Архів</button>
+    <button class="tab" id="tabPick" onclick="setTab('pick')">Що зібрати</button>
     <button class="tab" id="tabReports" onclick="setTab('reports')">Звіти</button>
   </div>
   <main>
@@ -128,6 +129,16 @@
       </div>
       <div class="muted" id="archCounts"></div>
       <div id="archList"></div>
+    </section>
+
+    <section id="viewPick" style="display:none;">
+      <div class="muted">Скільки яких товарів треба зібрати по всіх невідправлених замовленнях. Натисни на товар — побачиш, у яких замовленнях і для яких клієнтів.</div>
+      <div class="row">
+        <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pickOnlyTodo" onchange="renderPick()"> Лише ще не зібрані</label>
+        <button class="btn sm ghost" onclick="copyPick()">📋 Скопіювати список</button>
+      </div>
+      <div class="muted" id="pickCounts"></div>
+      <div id="pickList"></div>
     </section>
 
     <section id="viewReports" style="display:none;">
@@ -412,7 +423,7 @@ function stSize(){ return ($('stSize') && $('stSize').value) || '100'; }
 function npStickerUrl(ttns){
   const kind = stSize() === 'A4' ? 'printDocument' : (stSize() === '85' ? 'printMarking85x85' : 'printMarking100x100');
   const typ = stSize() === 'A4' ? 'pdf' : (stSize() === '85' ? 'pdf8' : 'pdf');
-  return `https://my.novaposhta.ua/orders/${kind}/` + ttns.map(t => 'orders[]/' + encodeURIComponent(t)).join('/') + `/type/${typ}/apiKey/${encodeURIComponent(cfg.npApiKey)}`;
+  return `https://my.novaposhta.ua/orders/${kind}/` + ttns.map(t => 'orders[]/' + encodeURIComponent(String(t).replace(/\D/g, ''))).join('/') + `/type/${typ}/apiKey/${encodeURIComponent(cfg.npApiKey)}`;
 }
 async function ukrStickerOnce(o, size){
   const res = await fetch(cfg.ukrProxyUrl, {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -686,6 +697,8 @@ function setTab(t){
   tab = t;
   $('tabOrders').classList.toggle('on', t === 'orders');
   $('tabReports').classList.toggle('on', t === 'reports');
+  if($('tabPick')) $('tabPick').classList.toggle('on', t === 'pick');
+  if($('viewPick')) $('viewPick').style.display = t === 'pick' ? '' : 'none';
   $('tabArchive').classList.toggle('on', t === 'archive');
   $('viewArchive').style.display = t === 'archive' ? '' : 'none';
   $('viewOrders').style.display = t === 'orders' ? '' : 'none';
@@ -700,7 +713,40 @@ function setFilter(f){
   document.querySelectorAll('.chip[data-f]').forEach(b => b.classList.toggle('on', b.dataset.f === f));
   renderOrders();
 }
-function render(){ updateSoundBtn(); if(tab === 'orders') renderOrders(); else if(tab === 'archive') renderArchive(); else renderReports(); }
+/* ---------- «Що зібрати»: загальна кількість товарів + у яких замовленнях ---------- */
+function pickData(){
+  const onlyTodo = !!($('pickOnlyTodo') && $('pickOnlyTodo').checked);
+  const open = orders.filter(o => isActiveUnshipped(o) && (o.items || []).length > 0 && (!onlyTodo || !o.packed))
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (a.id - b.id));
+  const map = new Map();
+  open.forEach(o => (o.items || []).forEach(it => {
+    const k = kitById(it.kitId); const key = it.kitId; const q = Number(it.qty) || 0;
+    if(!q) return;
+    const e = map.get(key) || {name: k ? k.name : '(товар видалено)', sku: k && k.sku ? k.sku : '', qty: 0, rows: []};
+    e.qty += q; e.rows.push({o, q}); map.set(key, e);
+  }));
+  const rows = [...map.entries()].map(([id, e]) => Object.assign({id}, e)).sort((a, b) => a.name.localeCompare(b.name, 'uk'));
+  return {open, rows, onlyTodo};
+}
+function renderPick(){
+  const d = pickData();
+  const total = d.rows.reduce((a, r) => a + r.qty, 0);
+  $('pickCounts').textContent = `Замовлень: ${d.open.length} · позицій: ${d.rows.length} · усього штук: ${total}` + (d.onlyTodo ? ' · лише не зібрані' : '');
+  if(!d.rows.length){ $('pickList').innerHTML = '<div class="muted" style="margin-top:10px;">Збирати нічого не треба. ✓</div>'; return; }
+  $('pickList').innerHTML = '<table style="width:100%;border-collapse:collapse;margin-top:8px;">' + d.rows.map(r => {
+    const sub = r.rows.map(x => `<div style="padding:3px 0;"><b>№${esc(x.o.id)}</b> ${esc(x.o.customer || 'Без імені')}${x.o.phone ? ' · ' + esc(x.o.phone) : ''} · <b>×${x.q}</b>${x.o.packed ? ' <span style="color:var(--teal);">✓ зібрано</span>' : ''}${ttnOf(x.o) ? ' · ТТН ' + esc(ttnOf(x.o)) : ''}</div>`).join('');
+    return `<tr style="cursor:pointer;border-bottom:1px solid var(--line, #3a3128);" onclick="togglePick('${r.id}')"><td style="padding:8px 6px;">▸ ${esc(r.name)}${r.sku ? ' <span class="muted">(' + esc(r.sku) + ')</span>' : ''}</td><td style="padding:8px 6px;text-align:right;font-weight:700;font-size:18px;">${r.qty}</td><td style="padding:8px 6px;text-align:right;" class="muted">${r.rows.length} зам.</td></tr><tr id="pick-${esc(r.id)}" style="display:none;"><td colspan="3" style="padding:4px 14px 10px;font-size:14px;">${sub}</td></tr>`;
+  }).join('') + '</table>';
+}
+function togglePick(id){ const r = document.getElementById('pick-' + id); if(r) r.style.display = r.style.display === 'none' ? '' : 'none'; }
+function copyPick(){
+  const d = pickData();
+  const text = d.rows.map(r => `${r.name} — ${r.qty}\n` + r.rows.map(x => `   №${x.o.id} ${x.o.customer || 'Без імені'}${x.o.phone ? ' ' + x.o.phone : ''} ×${x.q}`).join('\n')).join('\n');
+  const done = () => { try{ toast('Список скопійовано'); }catch(e){ alert('Скопійовано'); } };
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => alert(text)); else alert(text);
+}
+
+function render(){ updateSoundBtn(); if(tab === 'orders') renderOrders(); else if(tab === 'archive') renderArchive(); else if(tab === 'pick') renderPick(); else renderReports(); }
 
 function renderOrders(){
   const q = ($('q').value || '').trim().toLowerCase();
