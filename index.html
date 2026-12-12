@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.200 · 12.12.2026 09:35</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.201 · 12.12.2026 15:50</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3006,7 +3006,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86200; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86201; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -15557,7 +15557,12 @@ function packListHtml(d){
     const ttn = o.ttnNumber || o.ukrTtnNumber || '';
     return `<tr><td>№${o.id}</td><td>${escapeHtml(o.customer || 'Без імені')}${o.phone ? '<br><span class="hint">' + escapeHtml(o.phone) + '</span>' : ''}</td><td>${items}${o.notes ? '<br><em>' + escapeHtml(o.notes) + '</em>' : ''}</td><td>${escapeHtml(place)}</td><td>${escapeHtml(ttn) || '—'}</td></tr>`;
   }).join('');
-  const kitsHtml = d.kitRows.map(r => `<tr><td>${escapeHtml(r.k.name)}${r.k.sku ? ' <span class="hint">(' + escapeHtml(r.k.sku) + ')</span>' : ''}${r.noComps && r.toMake > 0 ? ' <span class="pl-bad">⚠ склад не заповнено</span>' : ''}</td><td class="r">${r.qty}</td><td class="r">${r.ready}</td><td class="r"><b>${r.toMake}</b></td></tr>`).join('');
+  const kitOrders = r => d.list.map(o => { const q = (o.items || []).filter(it => it.kitId === r.k.id).reduce((a, it) => a + (it.qty || 0), 0); return q ? {o, q} : null; }).filter(Boolean);
+  const kitsHtml = d.kitRows.map(r => {
+    const ords = kitOrders(r);
+    const sub = ords.map(x => `<div style="padding:3px 0;"><b>№${x.o.id}</b> ${escapeHtml(x.o.customer || 'Без імені')}${x.o.phone ? ' · ' + escapeHtml(x.o.phone) : ''} · <b>×${x.q}</b>${x.o.date ? ' · ' + escapeHtml(x.o.date) : ''}${(x.o.ttnNumber || x.o.ukrTtnNumber) ? ' · ТТН ' + escapeHtml(x.o.ttnNumber || x.o.ukrTtnNumber) : ''}</div>`).join('');
+    return `<tr style="cursor:pointer;" onclick="plToggleKit(${r.k.id})" title="Натисни — які замовлення й кому"><td>▸ ${escapeHtml(r.k.name)}${r.k.sku ? ' <span class="hint">(' + escapeHtml(r.k.sku) + ')</span>' : ''}${r.noComps && r.toMake > 0 ? ' <span class="pl-bad">⚠ склад не заповнено</span>' : ''}</td><td class="r">${r.qty}</td><td class="r">${r.ready}</td><td class="r"><b>${r.toMake}</b></td></tr><tr id="plk-${r.k.id}" style="display:none;"><td colspan="4" style="background:rgba(255,255,255,0.04);padding:6px 12px;font-size:13px;">${sub || '—'}</td></tr>`;
+  }).join('');
   // тара й упаковка (банки, ПЕТ, пакети, млинки, коробки) — окремим блоком, спеції й інгредієнти — окремо
   const isPack = r => r.item.category === 'Упаковка';
   const packRows = d.ingRows.filter(isPack), spiceRows = d.ingRows.filter(r => !isPack(r));
@@ -15586,6 +15591,7 @@ function packListHtml(d){
     <p class="hint" style="margin-top:8px;">Якщо залишки на складі не ведуться, «на складі» буде 0, а нестача покаже повну потребу.</p>`;
 }
 
+function plToggleKit(kid){ const r = document.getElementById('plk-' + kid); if(r) r.style.display = r.style.display === 'none' ? '' : 'none'; }
 function renderPackList(){
   const el = document.getElementById('packListBody');
   if(!el) return;
