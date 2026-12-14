@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.203 · 12.12.2026 21:00</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.204 · 14.12.2026 12:00</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3007,7 +3007,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86203; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86204; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -4778,10 +4778,19 @@ function zcDrawEd(kitId){
       <button class="btn btn-sm" type="button" onclick="zcCreateComp(${kitId})">Створити й додати</button>
     </div></div>`;
 }
+// чому зараз програма не зможе записати зміни в базу (порожньо — може)
+function saveBlockReason(){
+  if(typeof staleClient !== 'undefined' && staleClient) return 'ця вкладка має застарілу версію — оновіть сторінку (Ctrl+F5)';
+  if(typeof sessionLocked !== 'undefined' && sessionLocked) return 'цю вкладку витіснено іншою активною (інший пристрій/вкладка) — працюйте там або оновіть сторінку';
+  if(typeof fbConnected !== 'undefined' && (!fbConnected || !fbDocRef)) return 'немає зв\'язку з базою (перевірте інтернет і вхід у програму)';
+  return '';
+}
 function zcAfterChange(kitId){
   scheduleSave();
   try{ renderKits(); renderSummary(); renderChart(); }catch(e){}
   zcDrawEd(kitId);
+  const why = saveBlockReason(), m = document.getElementById('zcCompMsg' + kitId);
+  if(m){ m.textContent = why ? '⚠️ НЕ ЗБЕРЕЖЕНО: ' + why : '✓ Зміну прийнято, записую в базу'; m.style.color = why ? '#e06666' : ''; }
 }
 function zcCreateComp(kitId){
   const k = kitById(kitId); if(!k) return;
@@ -4813,10 +4822,10 @@ function zcAddComp(kitId){
   if(!it){ msg.textContent = 'Такого компонента немає — оберіть зі списку підказок.'; return; }
   id = it.id;
   if(refType === 'kit' && (id === kitId || dependsOnKit(id, kitId))){ msg.textContent = 'Не можна: це створить циклічне посилання.'; return; }
-  let amount = parseFloat(amtEl.value) || 0;
+  let amount = parseFloat(String(amtEl.value).replace(',', '.')) || 0; // 0,35 з комою теж приймаємо
   if(amount <= 0){
     if(refType === 'kit' || /^(шт|штук)/i.test(String(it.unit || ''))) amount = 1;
-    else { msg.textContent = 'Вкажіть кількість.'; amtEl.focus(); return; }
+    else { msg.textContent = '⚠️ Вкажіть кількість (наприклад 0,35) і натисніть «Додати».'; msg.style.color = '#e06666'; amtEl.focus(); return; }
   }
   const ex = k.components.find(c => c.catalogId === id && (c.refType || 'catalog') === refType);
   if(ex) ex.amount += amount; else k.components.push({catalogId: id, refType, amount});
@@ -4825,7 +4834,7 @@ function zcAddComp(kitId){
 function zcCompAmt(kitId, catalogId, refType, v){
   const k = kitById(kitId); if(!k) return;
   const c = k.components.find(x => x.catalogId === catalogId && (x.refType || 'catalog') === refType); if(!c) return;
-  c.amount = parseFloat(v) || 0; zcAfterChange(kitId);
+  c.amount = parseFloat(String(v).replace(',', '.')) || 0; zcAfterChange(kitId);
 }
 function zcCompDel(kitId, catalogId, refType){
   const k = kitById(kitId); if(!k) return;
