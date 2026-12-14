@@ -77,7 +77,7 @@
 
 <div id="app" style="display:none;">
   <header>
-    <h1>📦 Наборщик <small id="packerVer" style="font-size:11px;font-weight:400;opacity:.6;margin-left:6px;">v1.7 · 12.12.2026 16:45</small></h1>
+    <h1>📦 Наборщик <small id="packerVer" style="font-size:11px;font-weight:400;opacity:.6;margin-left:6px;">v1.8 · 14.12.2026 15:20</small></h1>
     <button class="chip" id="soundBtn" onclick="toggleSound()">🔕 Звук вимкнено</button>
     <button class="chip" id="refreshBtn" onclick="refreshStatuses(true)">🔄 Оновити</button>
     <span class="sync" id="syncLbl">Підключення…</span>
@@ -95,6 +95,7 @@
         <button class="chip" data-f="todo" onclick="setFilter('todo')">Не зібрані</button>
         <button class="chip" data-f="done" onclick="setFilter('done')">Зібрані</button>
         <button class="chip" data-f="printed" id="chipPrinted" onclick="setFilter('printed')">🖨 Роздруковані</button>
+        <label id="lblPrepaid" style="display:flex;gap:6px;align-items:center;font-size:13px;white-space:nowrap;" title="Показати лише замовлення, оплачені наперед (без накладеного платежу)"><input type="checkbox" id="chkPrepaid" onchange="togglePrepaid(this.checked)"> <span id="txtPrepaid">💳 Лише оплачені наперед</span></label>
         <select id="sortSel" onchange="try{localStorage.setItem('packerSort',this.value)}catch(e){};renderOrders()">
           <option value="num">Сортування: за номером</option>
           <option value="carrier">За доставкою (УП, НП, самовивіз)</option>
@@ -135,6 +136,7 @@
       <div class="muted">Скільки яких товарів треба зібрати по всіх невідправлених замовленнях. Натисни на товар — побачиш, у яких замовленнях і для яких клієнтів.</div>
       <div class="row">
         <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pickOnlyTodo" onchange="renderPick()"> Лише ще не зібрані</label>
+        <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pickOnlyPaid" onchange="renderPick()"> Лише оплачені наперед</label>
         <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pickExpand" onchange="renderPick()"> Розкласти набори на складові</label>
         <button class="btn sm ghost" onclick="copyPick()">📋 Скопіювати список</button>
       </div>
@@ -172,6 +174,8 @@ let db, auth, docRef;
 let orders = [], kits = [], catalog = [], clientsDb = [], cpDb = [];
 let cfg = {npApiKey:'', ukrProxyUrl:'', ukrToken:'', ukrBearer:'', ukrTrackingBearer:''};
 let filter = 'all', tab = 'orders';
+let prepaidOnly = false; try{ prepaidOnly = localStorage.getItem('packerPrepaid') === '1'; }catch(e){}
+function togglePrepaid(v){ prepaidOnly = !!v; try{ localStorage.setItem('packerPrepaid', prepaidOnly ? '1' : '0'); }catch(e){} renderOrders(); }
 let busyUid = null;
 let lastReport = {packed: [], shipped: []};
 let seen = null;           // Set uid-ів, які наборщик уже бачив
@@ -717,7 +721,8 @@ function setFilter(f){
 /* ---------- «Що зібрати»: загальна кількість товарів + у яких замовленнях ---------- */
 function pickData(){
   const onlyTodo = !!($('pickOnlyTodo') && $('pickOnlyTodo').checked);
-  const open = orders.filter(o => isActiveUnshipped(o) && (o.items || []).length > 0 && (!onlyTodo || !o.packed))
+  const onlyPaid = !!($('pickOnlyPaid') && $('pickOnlyPaid').checked);
+  const open = orders.filter(o => isActiveUnshipped(o) && (o.items || []).length > 0 && (!onlyTodo || !o.packed) && (!onlyPaid || o.paid))
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (a.id - b.id));
   const map = new Map();
   open.forEach(o => (o.items || []).forEach(it => {
@@ -727,7 +732,7 @@ function pickData(){
     e.qty += q; e.rows.push({o, q}); map.set(key, e);
   }));
   const rows = [...map.entries()].map(([id, e]) => Object.assign({id}, e)).sort((a, b) => a.name.localeCompare(b.name, 'uk'));
-  return {open, rows, onlyTodo};
+  return {open, rows, onlyTodo, onlyPaid};
 }
 /* розкладання набору на складові: набори-складові (refType 'kit') -> готові товари, решта -> інгредієнти й тара з каталогу */
 function pickExpandKit(kitId, mult, acc, visited){
@@ -773,7 +778,7 @@ function renderPick(){
   const d = pickData();
   const expand = !!($('pickExpand') && $('pickExpand').checked);
   const total = d.rows.reduce((a, r) => a + r.qty, 0);
-  $('pickCounts').textContent = `Замовлень: ${d.open.length} · позицій: ${d.rows.length} · усього штук: ${total}` + (d.onlyTodo ? ' · лише не зібрані' : '');
+  $('pickCounts').textContent = `Замовлень: ${d.open.length} · позицій: ${d.rows.length} · усього штук: ${total}` + (d.onlyTodo ? ' · лише не зібрані' : '') + (d.onlyPaid ? ' · лише оплачені наперед' : '');
   if(!d.rows.length){ $('pickList').innerHTML = '<div class="muted" style="margin-top:10px;">Збирати нічого не треба. ✓</div>'; return; }
   if(!expand){ $('pickList').innerHTML = pickRowsHtml(d.rows, 'o', n => n); return; }
   const x = pickExpanded(d);
@@ -812,6 +817,9 @@ function renderOrders(){
   if($('chipPrinted')) $('chipPrinted').textContent = '🖨 Роздруковані' + (nPrinted ? ' (' + nPrinted + ')' : '');
   let list = filter === 'printed' ? base.filter(o => o.labelPrinted && !isPending(o))
     : base.filter(o => (isPending(o) || !o.labelPrinted) && (filter === 'all' ? true : (filter === 'done' ? (!!o.packed || isPending(o)) : (!o.packed && !isPending(o)))));
+  const nPre = list.filter(o => o.paid).length;
+  if($('chkPrepaid')){ $('chkPrepaid').checked = prepaidOnly; $('txtPrepaid').textContent = '💳 Лише оплачені наперед (' + nPre + ')'; }
+  if(prepaidOnly) list = list.filter(o => o.paid);
   if(q){
     list = list.filter(o => [o.customer, o.phone, ttnOf(o), destination(o)].join(' ').toLowerCase().includes(q));
   }

@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.204 · 14.12.2026 12:00</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.206 · 14.12.2026 15:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3007,7 +3007,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86204; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86206; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -6954,8 +6954,8 @@ function tareQuickCreate(pre, done){
   ov.addEventListener('keydown', e => { if(e.key === 'Enter') ov.querySelector('#tqYes').click(); if(e.key === 'Escape') ov.querySelector('#tqNo').click(); });
 }
 // групи <optgroup> за тарою (у порядку списку тари), всередині — за назвою; товари без тари — в кінці
-function kitsTareGroupsHtml(optFn){
-  const list = kits.filter(k => !k.archived);
+function kitsTareGroupsHtml(optFn, filterFn){
+  const list = kits.filter(k => !k.archived && (!filterFn || filterFn(k)));
   const groups = tareTypes.map(t => ({label: t.name, items: list.filter(k => k.tareId === t.id)}));
   groups.push({label: 'Без тари', items: list.filter(k => !k.tareId || !tareById(k.tareId))});
   const cmp = (a,b) => (a.name||'').localeCompare(b.name||'');
@@ -10302,13 +10302,45 @@ function orderKitOptionsHtml(placeholder){
 // Вибір такого товару в addOrderItem() автоматично створює (або перевикористовує) для нього
 // простий набір-обгортку з одним компонентом — решта коду замовлень і далі працює лише з kitId,
 // нічого більше міняти не довелось.
-function orderItemOptionsHtml(placeholder){
+// фільтр «вид пакування» для вибору товару в замовленні: '' — усі, 't:<id>' — одна тара, 'none' — без тари, 'cat' — лише товари з довідника
+const orderTareFilter = {};
+function orderKitFilterFn(orderId){
+  const f = orderTareFilter[orderId] || '';
+  if(!f) return null;
+  if(f === 'cat') return () => false;
+  if(f === 'none') return k => !k.tareId || !tareById(k.tareId);
+  const id = parseInt(f.slice(2), 10);
+  return k => k.tareId === id;
+}
+function orderTareOptionsHtml(orderId){
+  const f = orderTareFilter[orderId] || '';
+  const act = kits.filter(k => !k.archived);
+  const cnt = id => act.filter(k => k.tareId === id).length;
+  const none = act.filter(k => !k.tareId || !tareById(k.tareId)).length;
+  const o = (v, label) => `<option value="${v}"${f === v ? ' selected' : ''}>${escapeAttr(label)}</option>`;
+  return o('', 'Усі види пакування (' + act.length + ')')
+    + tareTypes.filter(t => cnt(t.id)).map(t => o('t:' + t.id, t.name + ' (' + cnt(t.id) + ')')).join('')
+    + (none ? o('none', 'Без тари (' + none + ')') : '')
+    + o('cat', 'Окремі товари з довідника');
+}
+// щойно обрано позицію — одразу ставимо кількість 1 (якщо ще не введено), щоб лишилось натиснути «Додати»
+function orderItemPicked(orderId){
+  const sel = document.getElementById(`order-item-select-${orderId}`), q = document.getElementById(`order-item-qty-${orderId}`);
+  if(sel && q && sel.value && !String(q.value).trim()) q.value = 1;
+}
+function setOrderItemTare(orderId, v){
+  orderTareFilter[orderId] = v || '';
+  const select = document.getElementById(`order-item-select-${orderId}`);
+  if(select){ select.innerHTML = orderItemOptionsHtml('', orderId); select.value = ''; try{ select.focus(); }catch(e){} }
+}
+function orderItemOptionsHtml(placeholder, orderId){
+  const filterFn = orderKitFilterFn(orderId), f = orderTareFilter[orderId] || '';
   const kitOpt = k => `<option value="${k.id}" data-price="${k.price||0}">${k.sku ? '['+escapeAttr(k.sku)+'] ' : ''}${escapeAttr(k.name)}</option>`;
   const catItems = catalog.filter(c => !c.archived && (c.category === 'Спеція' || c.category === 'Упаковка' || c.category === 'Інше') && c.price > 0).sort((a,b) => a.name.localeCompare(b.name));
   const catOpt = c => `<option value="cat:${c.id}">${escapeAttr(c.name)} (${c.price > 0 ? fmt1(c.price) + ' грн/' + escapeAttr(c.unit) : 'ціну не задано'})</option>`;
   return `<option value="">${escapeAttr(placeholder || 'Оберіть набір/товар…')}</option>`
-    + kitsTareGroupsHtml(kitOpt)
-    + (catItems.length ? `<optgroup label="Товари (з довідника)">${catItems.map(catOpt).join('')}</optgroup>` : '');
+    + (f === 'cat' ? '' : kitsTareGroupsHtml(kitOpt, filterFn))
+    + (catItems.length && (!f || f === 'cat') ? `<optgroup label="Товари (з довідника)">${catItems.map(catOpt).join('')}</optgroup>` : '');
 }
 
 // повертає (створюючи за потреби) простий набір-обгортку з одним компонентом для окремого товару
@@ -10422,7 +10454,7 @@ function createSkuFromOrder(orderId){
   renderOrdersSummary();
   // оновлюємо список вибору товару в цій картці, щоб новий SKU теж туди потрапив
   const select = document.getElementById(`order-item-select-${orderId}`);
-  if(select) select.innerHTML = orderItemOptionsHtml();
+  if(select) select.innerHTML = orderItemOptionsHtml('', orderId);
   scheduleSave();
 }
 
@@ -10442,7 +10474,7 @@ function addOrderItem(orderId){
     kitId = k.id;
     // щойно створена (чи вже наявна) обгортка з'явилась у списку наборів — оновлюємо select цієї
     // картки, щоб «Набори» одразу показували її, якщо товар вибиратимуть звідси ще раз
-    select.innerHTML = orderItemOptionsHtml();
+    select.innerHTML = orderItemOptionsHtml('', orderId);
   } else {
     kitId = parseInt(raw, 10);
   }
@@ -17056,8 +17088,9 @@ function orderExpandedHtml(o, num){
 
       <div class="comp-list" id="order-items-${o.id}" style="margin-top:14px;"></div>
 
-      <div class="add-order-item-row">
-        <select id="order-item-select-${o.id}">${orderItemOptionsHtml()}</select>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:10px;"><label style="margin:0;white-space:nowrap;">Вид пакування:</label><select id="order-item-tare-${o.id}" style="margin:0;flex:1;" onchange="setOrderItemTare(${o.id}, this.value)">${orderTareOptionsHtml(o.id)}</select></div>
+      <div class="add-order-item-row" style="margin-top:6px;">
+        <select id="order-item-select-${o.id}" onchange="orderItemPicked(${o.id})">${orderItemOptionsHtml('', o.id)}</select>
         <input type="number" step="1" placeholder="к-сть" id="order-item-qty-${o.id}">
         <button class="btn btn-sm" onclick="addOrderItem(${o.id})">Додати</button>
       </div>
