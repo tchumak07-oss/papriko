@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.206 · 14.12.2026 15:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.208 · 14.12.2026 16:10</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -730,6 +730,8 @@
       <button class="btn btn-sm" onclick="document.getElementById('catImportInput').click()" title="Завантажити каталог з цінами з Excel: співставити товари, оновити ціни, архівувати зайве">📥 Імпорт каталогу з цінами</button>
       <button class="btn btn-sm" onclick="ingPullOpen()" title="Підтягнути в готові товари інгредієнти (спеція + тара) з довідника — за назвою, з підказками">🧂 Підтягнути інгредієнти</button>
       <button class="btn btn-sm" onclick="toggleTarePanel()" title="Види тари та сортування товарів за тарою">📦 Тара</button>
+      <button class="btn btn-sm" onclick="openBulkComp()" title="Додати одну позицію (наклейку, рекламу…) у склад усіх готових товарів одразу">➕ Позиція в усі товари</button>
+      <button class="btn btn-sm" onclick="openOpJournal()" title="Журнал масових операцій з можливістю відкату">📜 Журнал змін</button>
       <button class="btn btn-sm" onclick="openNoTareReport()" title="Звіт: товари, де не проставлена тара">⚠ Без тари</button>
       <button class="btn btn-sm" id="kitArchiveBtn" onclick="toggleKitArchive()">🗄 Архів товарів</button>
       <input type="file" id="catImportInput" accept=".xlsx,.xls,.csv" style="display:none" onchange="catImportStart(this.files[0]); this.value='';">
@@ -3007,7 +3009,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86206; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86208; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -6962,6 +6964,122 @@ function kitsTareGroupsHtml(optFn, filterFn){
   const nonEmpty = groups.filter(g => g.items.length);
   if(nonEmpty.length === 1 && nonEmpty[0].label === 'Без тари') return `<optgroup label="Набори">${nonEmpty[0].items.sort(cmp).map(optFn).join('')}</optgroup>`;
   return nonEmpty.map(g => `<optgroup label="${escapeAttr(g.label)}">${g.items.sort(cmp).map(optFn).join('')}</optgroup>`).join('');
+}
+/* ---------- масове додавання/прибирання позиції (наклейка, реклама…) у склад усіх готових товарів ---------- */
+/* ---------- журнал масових операцій з відкатом ---------- */
+function opJournalPush(e){
+  if(!Array.isArray(appSettings.opJournal)) appSettings.opJournal = [];
+  e.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  e.ts = new Date().toISOString(); e.reverted = false;
+  appSettings.opJournal.push(e);
+  if(appSettings.opJournal.length > 60) appSettings.opJournal.splice(0, appSettings.opJournal.length - 60);
+  try{ actAdd('вручну', '', 'Масова операція', e.desc); }catch(err){}
+}
+function opJournalRevert(id){
+  const e = (appSettings.opJournal || []).find(x => x.id === id); if(!e || e.reverted) return;
+  if(!confirm('Відкотити: ' + e.desc + '?')) return;
+  let done = 0, skipped = 0;
+  if(e.type === 'bulkComp'){
+    const d = e.data, isIt = c => (c.refType || 'catalog') === 'catalog' && c.catalogId === d.catalogId;
+    if(d.mode === 'add'){
+      d.items.forEach(u => { const k = kitById(u.kitId); if(!k || !(k.components || []).some(isIt)){ skipped++; return; } k.components = k.components.filter(c => !isIt(c)); done++; });
+    } else {
+      d.items.forEach(u => { const k = kitById(u.kitId); if(!k || (k.components || []).some(isIt)){ skipped++; return; } k.components = k.components || []; k.components.splice(Math.min(u.index, k.components.length), 0, JSON.parse(JSON.stringify(u.comp))); done++; });
+    }
+  }
+  e.reverted = true; e.revertedAt = new Date().toISOString();
+  scheduleSave();
+  try{ renderKits(); renderSummary(); renderChart(); }catch(err){}
+  try{ actAdd('вручну', '', 'Відкат', 'Відкочено: ' + e.desc + ' (змінено ' + done + (skipped ? ', пропущено ' + skipped : '') + ')'); }catch(err){}
+  const why = saveBlockReason();
+  alert('Відкат виконано: змінено товарів — ' + done + (skipped ? ', пропущено — ' + skipped + ' (товар видалено або вже змінений)' : '') + (why ? '\n\n⚠️ НЕ ЗБЕРЕЖЕНО: ' + why : ''));
+  openOpJournal();
+}
+function openOpJournal(){
+  const old = document.getElementById('opJournalModal'); if(old) old.remove();
+  const list = (appSettings.opJournal || []).slice().reverse();
+  const fmtT = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('uk-UA', {day: '2-digit', month: '2-digit'}) + ' ' + d.toTimeString().slice(0, 5); };
+  const ov = document.createElement('div'); ov.id = 'opJournalModal';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:10000;display:flex;align-items:center;justify-content:center;padding:12px;';
+  ov.innerHTML = `<div style="background:var(--surface,#251d16);color:var(--text,#f1e7da);border:1px solid var(--border-soft,#3a2e24);border-radius:12px;max-width:720px;width:100%;max-height:90vh;overflow:auto;padding:18px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;"><div style="font-size:18px;font-weight:700;">📜 Журнал масових операцій</div><button class="btn btn-sm" type="button" onclick="document.getElementById('opJournalModal').remove()">✕</button></div>
+    <div class="hint" style="margin:6px 0 10px;">Тут записуються масові зміни (наприклад, додавання позиції в усі товари). Кожну можна відкотити. Зберігаються останні 60.</div>
+    ${list.length ? list.map(e => `<div style="padding:8px 0;border-top:1px solid var(--border-soft,#3a2e24);display:flex;gap:10px;align-items:center;justify-content:space-between;">
+      <div><div>${escapeAttr(e.desc)}</div><div class="hint">${fmtT(e.ts)}${e.reverted ? ' · ↩ відкочено ' + fmtT(e.revertedAt) : ''}</div></div>
+      ${e.reverted ? '<span class="hint">відкочено</span>' : `<button class="btn btn-sm" type="button" onclick="opJournalRevert('${e.id}')">↩ Відкотити</button>`}</div>`).join('') : '<div class="hint">Поки порожньо.</div>'}
+  </div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener('click', e => { if(e.target === ov) ov.remove(); });
+}
+function bulkCompKits(){
+  const tf = (document.getElementById('bcTare') || {}).value || '';
+  const wrap = !!(document.getElementById('bcWrap') || {}).checked;
+  return kits.filter(k => !k.archived && (wrap || !k.sourceCatalogId) && (
+    !tf || (tf === 'none' ? (!k.tareId || !tareById(k.tareId)) : k.tareId === parseInt(tf.slice(2), 10))));
+}
+function bulkCompPreview(){
+  const box = document.getElementById('bcInfo'); if(!box) return;
+  const id = parseInt((document.getElementById('bcItem') || {}).value, 10);
+  const list = bulkCompKits();
+  if(!id){ box.textContent = 'Оберіть позицію.'; return; }
+  const has = list.filter(k => (k.components || []).some(c => (c.refType || 'catalog') === 'catalog' && c.catalogId === id)).length;
+  const manual = list.filter(k => Number(k.costManual) > 0).length;
+  box.innerHTML = `Під фільтр потрапляє товарів: <b>${list.length}</b> · позиція вже є в <b>${has}</b> · додасться в <b>${list.length - has}</b>`
+    + (manual ? `<br><span class="hint">У ${manual} товарів собівартість задана вручну — склад на неї не впливає.</span>` : '');
+}
+function openBulkComp(){
+  const old = document.getElementById('bulkCompModal'); if(old) old.remove();
+  const items = catalog.filter(c => !c.archived).slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'uk'));
+  if(!items.length){ alert('У довіднику немає позицій. Спершу створіть наклейку чи рекламу в довіднику (Спеція/Упаковка/Інше).'); return; }
+  const tareOpts = '<option value="">Усі готові товари</option>' + tareTypes.map(t => `<option value="t:${t.id}">Тара: ${escapeAttr(t.name)}</option>`).join('') + '<option value="none">Без тари</option>';
+  const itemOpts = '<option value="">— оберіть —</option>' + items.map(c => `<option value="${c.id}">${escapeAttr((c.category || '') + ' · ' + c.name)} (${escapeAttr(c.unit || '')}${Number(c.cost) > 0 ? ', ' + fmt1(c.cost) + ' грн' : ', без собівартості'})</option>`).join('');
+  const ov = document.createElement('div'); ov.id = 'bulkCompModal';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px;';
+  ov.innerHTML = `<div style="background:var(--surface,#251d16);color:var(--text,#f1e7da);border:1px solid var(--border-soft,#3a2e24);border-radius:12px;max-width:640px;width:100%;max-height:90vh;overflow:auto;padding:18px;">
+    <div style="font-size:18px;font-weight:700;margin-bottom:6px;">➕ Позиція в усі готові товари</div>
+    <div class="hint" style="margin-bottom:10px;">Додає одну позицію з довідника (наприклад «Наклейка» або «Рекламний буклет») у склад усіх готових товарів одразу. Де вона вже є — не чіпає.</div>
+    <label>Позиція з довідника</label><select id="bcItem" onchange="bulkCompPreview()">${itemOpts}</select>
+    <label style="margin-top:8px;">Кількість у кожному товарі</label><input type="number" step="any" min="0" id="bcAmt" value="1" oninput="bulkCompPreview()">
+    <label style="margin-top:8px;">Куди додавати</label><select id="bcTare" onchange="bulkCompPreview()">${tareOpts}</select>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:8px;"><input type="checkbox" id="bcWrap" onchange="bulkCompPreview()"> Включати прості товари-обгортки з довідника (окремі спеції)</label>
+    <div id="bcInfo" style="margin:12px 0;padding:8px 10px;background:rgba(255,255,255,.04);border-radius:8px;">Оберіть позицію.</div>
+    <div id="bcMsg" class="hint" style="margin-bottom:8px;"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+      <button class="btn" type="button" onclick="bulkCompApply('remove')" title="Прибрати цю позицію зі складу всіх товарів, що потрапляють під фільтр">Прибрати з усіх</button>
+      <button class="btn btn-primary" type="button" onclick="bulkCompApply('add')">Додати в усі</button>
+      <button class="btn" type="button" onclick="openOpJournal()">📜 Журнал / відкат</button>
+      <button class="btn" type="button" onclick="document.getElementById('bulkCompModal').remove()">Закрити</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener('click', e => { if(e.target === ov) ov.remove(); });
+}
+function bulkCompApply(mode){
+  const id = parseInt(document.getElementById('bcItem').value, 10), msg = document.getElementById('bcMsg');
+  const it = catalogItem(id);
+  if(!it){ msg.textContent = 'Оберіть позицію.'; return; }
+  let amount = parseFloat(String(document.getElementById('bcAmt').value).replace(',', '.')) || 0;
+  if(mode === 'add' && amount <= 0){ msg.textContent = 'Вкажіть кількість більше нуля.'; return; }
+  const isIt = c => (c.refType || 'catalog') === 'catalog' && c.catalogId === id;
+  const list = bulkCompKits();
+  const targets = mode === 'add' ? list.filter(k => !(k.components || []).some(isIt)) : list.filter(k => (k.components || []).some(isIt));
+  if(!targets.length){ msg.textContent = mode === 'add' ? 'Ніде додавати: позиція вже є в усіх відібраних товарах.' : 'Ця позиція не входить у жоден з відібраних товарів.'; return; }
+  const q = mode === 'add' ? `Додати «${it.name}» (${amount} ${it.unit || ''}) у склад ${targets.length} товарів?` : `Прибрати «${it.name}» зі складу ${targets.length} товарів?`;
+  if(!confirm(q)) return;
+  const undo = [];
+  targets.forEach(k => {
+    if(mode === 'add'){ k.components = k.components || []; k.components.push({catalogId: id, refType: 'catalog', amount}); undo.push({kitId: k.id, kitName: k.name}); }
+    else {
+      k.components.forEach((c, i) => { if(isIt(c)) undo.push({kitId: k.id, kitName: k.name, index: i, comp: JSON.parse(JSON.stringify(c))}); });
+      k.components = k.components.filter(c => !isIt(c));
+    }
+  });
+  opJournalPush({type: 'bulkComp', mode, desc: (mode === 'add' ? `Додано «${it.name}» (${amount} ${it.unit || ''}) у склад ${targets.length} товарів` : `Прибрано «${it.name}» зі складу ${targets.length} товарів`), data: {mode, catalogId: id, amount, items: undo}});
+  scheduleSave();
+  try{ renderKits(); renderSummary(); renderChart(); }catch(e){}
+  const why = saveBlockReason();
+  msg.style.color = why ? '#e06666' : '';
+  msg.textContent = (mode === 'add' ? `✓ Додано в ${targets.length} товарів.` : `✓ Прибрано з ${targets.length} товарів.`) + (why ? ' ⚠️ НЕ ЗБЕРЕЖЕНО: ' + why : '');
+  bulkCompPreview();
 }
 function toggleTarePanel(){
   const panel = document.getElementById('tarePanel');
