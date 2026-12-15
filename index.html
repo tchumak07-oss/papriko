@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.208 · 14.12.2026 16:10</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.210 · 15.12.2026 20:15</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3009,7 +3009,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86208; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86210; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -3087,6 +3087,19 @@ async function printTtnSticker(id){
   }catch(e){ alert('Наклейка Укрпошти: ' + (e && e.message || e)); }
 }
 
+/* стан, що належить конкретній ТТН (статус перевізника, «роздруковано», «відправлено»), не має переходити на нову ТТН,
+   коли стару відкріпили/замінили. stateTtn пам'ятає, до якої ТТН належить поточний стан. */
+function resetTtnState(o){
+  ['pkText','pkShipped','pkDelivered','pkReturned','pkAt','labelPrintedAt','labelPrintedBy','packerSentAt','shippedMarkAt','shippedBy'].forEach(k => { if(k in o) delete o[k]; });
+  o.labelPrinted = false; o.packerSent = false; o.shipped = false; o.shipConfirmed = false; o.delivered = false; o.npReturned = false;
+  if(o.status === 'Повернено') o.status = 'В обробці';
+  o.npStatusText = ''; o.npStatusCode = ''; o.ukrStatusText = '';
+}
+function ttnStateSync(o){
+  const cur = String(o.ttnNumber || o.ukrTtnNumber || '');
+  if(o.stateTtn && o.stateTtn !== cur){ resetTtnState(o); }
+  o.stateTtn = cur;
+}
 async function whyNotInPacker(id){
   const o = orders.find(x => x.id === id);
   if(!o) return;
@@ -3115,6 +3128,14 @@ async function whyNotInPacker(id){
     if(!out.length || (out.length === 1 && diff)) out.push('✔ За умовами наборщика воно має показуватись у списку «Замовлення» (фільтр «Усі»). Перевірте у кабінеті наборщика пошук і фільтри, оновіть сторінку (Ctrl+F5).');
   }
   alert(`Замовлення №${o.id} ${o.customer || ''}\nНа сервері: ${r ? 'є' : 'немає'}\n\n` + out.join('\n'));
+  if(r && (r.pkShipped || r.pkDelivered || r.labelPrinted || r.shipped || r.packerSent || r.delivered || r.npReturned) && !r.manualArchive){
+    if(confirm(`Якщо ці позначки залишились від старої ТТН (стару відкріпили чи замінили), їх можна скинути:\n• статус перевізника «відправлено/доставлено»\n• «роздруковано»\n• «відправлено / передано / доставлено»\n\nЗамовлення знову з'явиться в наборщику. Скинути?`)){
+      resetTtnState(o); o.stateTtn = String(o.ttnNumber || o.ukrTtnNumber || '');
+      try{ renderOrders(); }catch(e){}
+      scheduleSave();
+      alert('Скинуто. Через кілька секунд замовлення має з\'явитись у наборщику (у ньому натисни «🔄 Оновити»).' + (saveBlockReason() ? '\n\n⚠️ НЕ ЗБЕРЕЖЕНО: ' + saveBlockReason() : ''));
+    }
+  }
 }
 
 function scheduleSave(){
@@ -3123,6 +3144,7 @@ function scheduleSave(){
   if(staleClient) return; // версія цієї вкладки старіша за ту, що вже працювала з базою — не пишемо, щоб не повертати видалене
   if(sessionLocked) return; // цю вкладку витіснено іншою активною — не пишемо в базу
   if(!fbConnected || !fbDocRef) return;
+  try{ orders.forEach(ttnStateSync); }catch(e){}
   try{ stampShippedDates(); }catch(e){}
   try{ stampPaidDates(); }catch(e){}
   clearTimeout(fbSaveTimer);
@@ -10198,6 +10220,17 @@ function updateOrderField(id, field, value){
 }
 // галочка "Доставка за наш рахунок" — керує тим самим payerType, що вже передається і в НП
 // (PayerType: Sender/Recipient), і в Укрпошту (paidByRecipient), просто у вигляді чекбокса замість списку.
+// позначка «термінове замовлення» — бачить і наборщик (фільтр «лише термінові»)
+function setOrderUrgent(id, checked){
+  const o = orderById(id);
+  if(!o) return;
+  if(checked) o.urgent = true; else delete o.urgent;
+  scheduleSave();
+  try{ renderOrders(); }catch(e){}
+}
+function urgentToggleHtml(o){
+  return `<label style="display:flex;gap:8px;align-items:center;margin:0 0 8px;font-size:13px;cursor:pointer;${o.urgent?'color:var(--danger);font-weight:600;':''}"><input type="checkbox" ${o.urgent?'checked':''} onchange="setOrderUrgent(${o.id}, this.checked)"> 🔥 Термінове замовлення</label>`;
+}
 function setPayerAtOurExpense(id, checked){
   const o = orderById(id);
   if(!o) return;
@@ -13848,6 +13881,7 @@ function archiveExpandedHtml(o){
       <div class="comp-list" style="margin-bottom:10px;">${orderItemsReadOnlyHtml(o)}</div>
       <div class="hint" style="margin-bottom:10px;">${c.discount>0 ? `Сума без знижки: ${fmt(c.subtotal)} грн · Знижка: −${fmt(c.discount)} грн · ` : ''}Сума замовлення: <strong style="color:var(--saffron);">${fmt(c.total)} грн</strong></div>
 
+      ${urgentToggleHtml(o)}
       <textarea class="order-notes" rows="2" placeholder="Примітки" oninput="updateOrderField(${o.id},'notes',this.value)" style="margin-bottom:10px;">${escapeAttr(o.notes||'')}</textarea>
 
       ${deliveryBlockHtml(o)}
@@ -17037,6 +17071,7 @@ function orderCollapsedHtml(o, num){
           ${packedToggleHtml(o)}
           ${o.labelPrinted ? `<span class="status-badge" style="background:#2bb3a3;color:#04201c;" title="Наклейку роздруковано${o.labelPrintedAt ? ' ' + escapeAttr(o.labelPrintedAt) : ''}${o.labelPrintedBy ? ' (' + escapeAttr(o.labelPrintedBy) + ')' : ''}">🖨 Роздр.${o.labelPrintedAt ? ' ' + escapeAttr(o.labelPrintedAt) : ''}</span>` : ''}
           ${shippedByPackerBadge(o)}
+          ${o.urgent ? '<span class="status-badge" style="background:var(--danger);color:#fff;">🔥 Термінове</span>' : ''}
           ${o.paid ? '<span class="status-badge" style="background:var(--cardamom);color:var(--cardamom-text);">✓ Оплачено</span>' : ''}
           ${o.shipped ? ((!o.delivered && !o.npReturned && isAtBranchAwaitingPickup(o)) ? `<span class="arrived-badge" title="Посилка вже на відділенні — чекає клієнта${o.atBranchSince ? ' (з ' + o.atBranchSince + ')' : ''}">📍 На місці${o.atBranchSince && daysBetween(o.atBranchSince, todayStr()) > 0 ? ' · ' + daysBetween(o.atBranchSince, todayStr()) + ' дн.' : ''}</span>` : '<span class="status-badge" style="background:var(--saffron);color:var(--saffron-text);">✓ Відправлено</span>') : ''}
           ${o.delivered ? '<span class="status-badge" style="background:var(--saffron);color:var(--saffron-text);">✓ Доставлено</span>' : ''}
@@ -17227,6 +17262,7 @@ function orderExpandedHtml(o, num){
         <p class="hint" style="margin-top:4px;">Створює новий товар одразу зі складом і ціною й додає його в це замовлення. Склад (з чого складається), логістику й маркетинг можна донастроїти пізніше у вкладці «Товари».</p>
       </div>
 
+      ${urgentToggleHtml(o)}
       <textarea class="order-notes" rows="2" placeholder="Примітки" oninput="updateOrderField(${o.id},'notes',this.value)">${escapeAttr(o.notes||'')}</textarea>
 
       <div class="delivery-grid" style="margin-top:10px;">
