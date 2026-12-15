@@ -465,6 +465,13 @@
   body.xmas-off #xmasTrees{display:none;}
   @media print{#xmasTrees{display:none !important;}}
   @media (prefers-reduced-motion:reduce){#xmasTrees .xm-tree circle.b{animation:none;}}
+  /* кит у шапці Санти: час від часу вистрибує знизу екрана і пірнає назад (xmasWhale) */
+  #xmasWhale{position:fixed;left:0;top:0;width:min(240px,42vw);z-index:150;pointer-events:none;transform:translate(-3000px,0);will-change:transform;filter:drop-shadow(0 6px 10px rgba(0,0,0,.45));}
+  #xmasWhale svg{display:block;width:100%;height:auto;overflow:visible;}
+  .xm-drop{position:fixed;left:0;top:0;width:9px;height:12px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;background:#7cc4ff;z-index:150;pointer-events:none;box-shadow:0 0 4px rgba(124,196,255,.7);}
+  body.xmas-off #xmasWhale,body.xmas-off .xm-drop{display:none;}
+  @media print{#xmasWhale,.xm-drop{display:none !important;}}
+  @media (prefers-reduced-motion:reduce){#xmasWhale,.xm-drop{display:none;}}
   body.xmas-off #xmasLayer,body.xmas-off #xmasSnow{display:none;}
   @media print{#xmasLayer,#xmasSnow,#xmasBtn{display:none !important;}}
   @media (prefers-reduced-motion:reduce){#xmasLayer .xm-pepper,#xmasLayer .xm-bulb{animation:none;}#xmasSnow{display:none;}}
@@ -5755,6 +5762,46 @@ function xmasFly(){
   anim.onfinish = function(){ setTimeout(xmasFly, 1500 + Math.random() * 7000); };
 }
 setTimeout(xmasFly, 1200);
+
+/* ---------- кит у шапці Санти: вистрибує знизу екрана дугою і пірнає назад ---------- */
+var XMAS_WHALE_SVG = '<svg viewBox="0 0 240 150" xmlns="http://www.w3.org/2000/svg"><path d="M62 92C46 86 34 74 28 58C20 60 9 57 3 49C15 44 26 45 32 49C28 39 30 28 37 20C43 32 45 45 47 56C54 70 62 79 72 85Z" fill="#3f86c9" stroke="#24578a" stroke-width="2" stroke-linejoin="round"/><path d="M50 90C60 52 118 36 168 40C208 44 232 70 229 96C226 120 192 132 142 132C102 132 68 118 50 90Z" fill="#4a97dc" stroke="#24578a" stroke-width="2.4"/><path d="M84 116C116 130 180 132 218 110C206 126 176 134 142 134C114 134 96 128 84 116Z" fill="#cfe6f7" stroke="#24578a" stroke-width="1.6"/><path d="M110 125L112 131M130 128L131 133M150 128L150 133M170 127L169 132M190 122L188 128" stroke="#8db8dc" stroke-width="1.6" stroke-linecap="round"/><path d="M146 108C148 124 140 136 124 142C130 130 132 119 133 108Z" fill="#3f86c9" stroke="#24578a" stroke-width="2" stroke-linejoin="round"/><circle cx="197" cy="86" r="6" fill="#fff"/><circle cx="199" cy="87" r="3.2" fill="#1a1a1a"/><circle cx="200" cy="85.6" r="1.1" fill="#fff"/><path d="M205 103Q215 109 224 100" fill="none" stroke="#173d63" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="190" cy="100" rx="6" ry="3.4" fill="#ff8a80" opacity=".75"/><path d="M160 47C163 22 190 4 220 10C211 19 207 31 212 46Z" fill="#e53935" stroke="#a51d1a" stroke-width="2" stroke-linejoin="round"/><circle cx="222" cy="10" r="7.5" fill="#fff" stroke="#d9d9d9" stroke-width="1"/><rect x="154" y="40" width="64" height="14" rx="7" fill="#fff" stroke="#d9d9d9" stroke-width="1" transform="rotate(4 186 47)"/></svg>';
+function xmasWhaleSplash(x, delay){
+  var H = window.innerHeight;
+  for(var i = 0; i < 9; i++){
+    var d = document.createElement('i'); d.className = 'xm-drop'; d.setAttribute('aria-hidden', 'true');
+    d.style.transform = 'translate(-100px,-100px)';
+    document.body.appendChild(d);
+    var sx = x + (Math.random() - .5) * 40, dx = (Math.random() - .5) * 140, up = 50 + Math.random() * 80;
+    var a = d.animate([
+      {transform: 'translate(' + sx.toFixed(0) + 'px,' + (H + 4) + 'px) scale(.6)', opacity: 1},
+      {transform: 'translate(' + (sx + dx * .55).toFixed(0) + 'px,' + (H - up).toFixed(0) + 'px) scale(1)', opacity: 1, offset: .45, easing: 'ease-in'},
+      {transform: 'translate(' + (sx + dx).toFixed(0) + 'px,' + (H + 20) + 'px) scale(.8)', opacity: .7}
+    ], {duration: 900 + Math.random() * 300, delay: delay + Math.random() * 120, easing: 'ease-out', fill: 'both'});
+    a.onfinish = (function(el){ return function(){ el.remove(); }; })(d);
+  }
+}
+function xmasWhale(){
+  try{ if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return; }catch(e){}
+  var el = document.getElementById('xmasWhale');
+  if(!el){ el = document.createElement('div'); el.id = 'xmasWhale'; el.setAttribute('aria-hidden', 'true'); el.innerHTML = XMAS_WHALE_SVG; document.body.appendChild(el); }
+  if(document.hidden || document.body.classList.contains('xmas-off') || !el.animate){ setTimeout(xmasWhale, 5000); return; }
+  var W = window.innerWidth, H = window.innerHeight, w = el.offsetWidth || 240, h = el.offsetHeight || 150;
+  var ltr = Math.random() < .5, span = Math.min(W * .45, 560);
+  var left = Math.random() * Math.max(1, W - span - w), xs = ltr ? left : left + span, xe = ltr ? left + span : left;
+  var yLow = H + w * .5 + 30, yTop = H - h - H * (.3 + Math.random() * .2), n = 14, frames = [];
+  for(var i = 0; i <= n; i++){
+    var t = i / n, x = xs + (xe - xs) * t, y = yLow - (yLow - yTop) * 4 * t * (1 - t);
+    var slope = -(yLow - yTop) * 4 * (1 - 2 * t) / (Math.abs(xe - xs) || 1);   // dy/dx уздовж дуги
+    var ang = Math.max(-60, Math.min(60, Math.atan(slope) * 180 / Math.PI));
+    frames.push({transform: 'translate(' + x.toFixed(0) + 'px,' + y.toFixed(0) + 'px) rotate(' + (ltr ? ang : -ang).toFixed(1) + 'deg) scaleX(' + (ltr ? 1 : -1) + ')'});
+  }
+  var dur = 2600 + Math.random() * 600;
+  var anim = el.animate(frames, {duration: dur, easing: 'linear', fill: 'forwards'});
+  xmasWhaleSplash(xs + w / 2, 0);
+  xmasWhaleSplash(xe + w / 2, dur * .9);
+  anim.onfinish = function(){ setTimeout(xmasWhale, 25000 + Math.random() * 35000); };
+}
+setTimeout(xmasWhale, 6000 + Math.random() * 6000);
 
 /* ---------- ялинки з іграшками, розкидані по екрану ---------- */
 function xmasTrees(){
