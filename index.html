@@ -483,7 +483,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.210 · 15.12.2026 20:15</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.211 · 15.12.2026 20:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3009,7 +3009,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86210; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86211; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -7561,6 +7561,7 @@ async function notifyTelegramShipment(o){
   const paidText = o.paid ? '<b>Оплачено ✓</b>' : 'Ще не оплачено';
   const lines = [
     `${paidIcon} <b>Нова відправка</b>`,
+    ...(o.urgent ? ['🔥🔥 <b>ТЕРМІНОВЕ ЗАМОВЛЕННЯ</b> 🔥🔥'] : []),
     `Клієнт: ${escapeHtml(o.customer||'—')}${o.phone ? ' · '+escapeHtml(o.phone) : ''}`,
     itemsText,
     `Сума: ${fmt(c.total)} грн — ${paidText}`,
@@ -8735,6 +8736,7 @@ function buildTodayTtnListText(){
       groups[method].forEach(o => {
         const paidMark = o.paid ? '+' : '-';
         out += padCol(o.customer||'—', colName) + padCol(o.ttnNumber||o.ukrTtnNumber||'', colTtn) + paidMark + '\n';
+        if(o.urgent) noteLines.push(`🔥 ТЕРМІНОВО: ${escapeHtml(o.customer||'—')}`);
         if(o.notes) noteLines.push(`💬 ${escapeHtml(o.customer||'—')}: ${escapeHtml(o.notes)}`);
       });
       out += '</pre>\n';
