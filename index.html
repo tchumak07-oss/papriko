@@ -24,6 +24,10 @@
   .ot-row.ot-cur{background:var(--surface-2);box-shadow:inset 3px 0 0 var(--saffron);}
   .ot:focus-within .ot-row.ot-cur{background:#33271b;}
   .ot-row.ot-sel{background:rgba(227,165,55,.12);}
+  /* термінове замовлення в таблиці: червона смуга зліва, легкий червоний фон і бейдж біля імені */
+  .ot-row.ot-urgent{background:rgba(229,57,53,.10);box-shadow:inset 3px 0 0 var(--danger);}
+  .ot-row.ot-urgent.ot-cur{box-shadow:inset 3px 0 0 var(--danger),inset 6px 0 0 var(--saffron);}
+  .ot-urg{flex:none;font-size:11px;font-weight:700;line-height:1;padding:3px 6px;border-radius:999px;background:var(--danger);color:#fff;white-space:nowrap;}
   .ot-row:focus-visible{outline:2px solid var(--saffron);outline-offset:-2px;}
   .ot-name{font-size:14px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot-sub{font-size:11.5px;color:var(--text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -490,7 +494,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.212 · 16.12.2026 00:50</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.213 · 17.12.2026 18:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3016,7 +3020,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86212; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86213; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -16940,10 +16944,10 @@ function ordRowHtml(o, num, arch){
   const sel = selectedOrderIds.has(o.id);
   const cp = o.counterpartyId ? counterpartyById(o.counterpartyId) : null;
   const sub = [arch ? '🗄 В архіві' : '', o.fromSite ? '🌐 сайт' : '✍ вручну', o.packPhotoN ? '📷 ' + o.packPhotoN : (o.packed && o.packNoPhoto ? '⚠ без фото' : ''), o.phone || '', o.items.length + ' поз.', cp ? '🏢 ' + cp.name : '', (o.notes && !o.notes.startsWith(AUTO_IMPORT_NOTE_PREFIX)) ? '💬 ' + o.notes : ''].filter(Boolean).join(' · ');
-  return `<div class="ot-row${cur ? ' ot-cur' : ''}${sel ? ' ot-sel' : ''}" role="row" id="otr-${o.id}" data-order="${o.id}" tabindex="${cur ? 0 : -1}" aria-selected="${cur}">
+  return `<div class="ot-row${cur ? ' ot-cur' : ''}${sel ? ' ot-sel' : ''}${o.urgent ? ' ot-urgent' : ''}" role="row" id="otr-${o.id}" data-order="${o.id}" tabindex="${cur ? 0 : -1}" aria-selected="${cur}">
     <span class="ot-mono" style="color:var(--text-faint);text-align:right;">${num}</span>
     <input type="checkbox" aria-label="Вибрати замовлення" ${sel ? 'checked' : ''} onchange="ordToggleSel(${o.id}, this.checked)" style="width:auto;accent-color:var(--saffron);margin:0;">
-    <span style="min-width:0;display:flex;flex-direction:column;gap:2px;"><span class="ot-name" title="${escapeAttr(o.customer || '')}">${escapeAttr(o.customer || 'Без імені')}</span><span class="ot-sub" title="${escapeAttr(sub)}">${escapeAttr(sub)}</span></span>
+    <span style="min-width:0;display:flex;flex-direction:column;gap:2px;"><span style="display:flex;align-items:center;gap:6px;min-width:0;">${o.urgent ? '<span class="ot-urg" title="Термінове замовлення">🔥 Термінове</span>' : ''}<span class="ot-name" title="${escapeAttr(o.customer || '')}">${escapeAttr(o.customer || 'Без імені')}</span></span><span class="ot-sub" title="${escapeAttr(sub)}">${escapeAttr(sub)}</span></span>
     <span style="color:var(--text-muted);">${escapeAttr(ordDateShort(o.date))}</span>
     <span>${carrierBadgeHtml(o)}</span>
     <span class="ot-dest" title="${escapeAttr(deliverySummaryText(o))}">${escapeAttr(ordDestShort(o))}</span>
