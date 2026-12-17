@@ -494,7 +494,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.213 · 17.12.2026 18:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.214 · 17.12.2026 18:50</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3020,7 +3020,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86213; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86214; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -17029,6 +17029,75 @@ function ordCopyTtn(btn, ttn){
   try{ navigator.clipboard.writeText(ttn).then(done, () => { prompt('Скопіюйте номер:', ttn); }); }
   catch(e){ prompt('Скопіюйте номер:', ttn); }
 }
+/* ---------- набір із позицій замовлення: кожна позиція стає компонентом нового набору (refType 'kit') ---------- */
+function orderToKitParts(o){
+  const parts = [];
+  (o.items || []).forEach(it => {
+    const k = kitById(it.kitId); const qty = Number(it.qty) || 0;
+    if(!k || qty <= 0) return;
+    const ex = parts.find(p => p.k.id === k.id);
+    if(ex){ ex.qty += qty; ex.sum += qty * (Number(it.price) || 0); }
+    else parts.push({k, qty, sum: qty * (Number(it.price) || 0)});
+  });
+  return parts;
+}
+function orderToKitOpen(id){
+  const o = orderById(id); if(!o) return;
+  const parts = orderToKitParts(o);
+  if(!parts.length){ alert('У замовленні немає позицій з «Товарів», з яких можна зібрати набір.'); return; }
+  const old = document.getElementById('orderToKitDlg'); if(old) old.remove();
+  const sum = Math.round(parts.reduce((s, p) => s + p.sum, 0));
+  const cost = parts.reduce((s, p) => s + kitUnitCost(p.k.id, new Set()) * p.qty, 0);
+  const rows = parts.map(p => `<li>${escapeHtml(p.k.name)} × ${p.qty}</li>`).join('');
+  const d = document.createElement('div');
+  d.id = 'orderToKitDlg';
+  d.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  d.innerHTML = `<div class="catalog-panel" style="max-width:480px;width:100%;max-height:90vh;overflow:auto;"><div style="padding:16px 18px;">
+    <div class="catalog-group-title">📦 Набір із цього замовлення</div>
+    <p class="hint" style="margin:0 0 6px;">У набір увійдуть ${parts.length} поз.:</p>
+    <ul style="margin:0 0 10px 18px;padding:0;font-size:13px;line-height:1.6;">${rows}</ul>
+    <label>Назва набору</label><input type="text" id="otkName" placeholder="напр. Подарунковий набір 7 спецій">
+    <label style="margin-top:8px;display:block;">Ціна продажу набору, грн</label><input type="number" id="otkPrice" min="0" step="1" value="${sum}" oninput="orderToKitMargin(${cost})">
+    <p class="hint" id="otkMargin" style="margin:6px 0 0;"></p>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer;"><input type="checkbox" id="otkReplace" style="width:auto;"> Замінити позиції в цьому замовленні одним рядком «набір»</label>
+    <div id="otkMsg" class="hint" style="margin-top:6px;color:var(--danger);"></div>
+    <div class="fb-row" style="margin-top:14px;"><button class="btn btn-primary btn-sm" onclick="orderToKitApply(${o.id})">Створити набір</button><button class="btn btn-sm" onclick="document.getElementById('orderToKitDlg').remove()">Скасувати</button></div>
+  </div></div>`;
+  document.body.appendChild(d);
+  orderToKitMargin(cost);
+  setTimeout(() => { const n = document.getElementById('otkName'); if(n) n.focus(); }, 30);
+}
+function orderToKitMargin(cost){
+  const el = document.getElementById('otkMargin'), pr = document.getElementById('otkPrice'); if(!el || !pr) return;
+  const price = Number(pr.value) || 0;
+  if(cost <= 0){ el.textContent = 'Собівартість компонентів ще не заповнена — прибуток порахується, коли вона з’явиться в «Товарах».'; return; }
+  const m = price > 0 ? (price - cost) / price * 100 : 0;
+  el.textContent = `Собівартість ${fmt(cost)} грн · прибуток ${fmt(price - cost)} грн · маржа ${Math.round(m)}%`;
+}
+function orderToKitApply(id){
+  const o = orderById(id); if(!o) return;
+  const g = x => document.getElementById(x);
+  const name = (g('otkName').value || '').trim();
+  const price = Math.round(Number(g('otkPrice').value) || 0);
+  if(!name){ g('otkMsg').textContent = 'Вкажіть назву набору.'; g('otkName').focus(); return; }
+  if(kits.some(k => !k.archived && String(k.name).trim().toLowerCase() === name.toLowerCase())){ g('otkMsg').textContent = 'Набір з такою назвою вже є в «Товарах». Вкажіть іншу назву.'; g('otkName').focus(); return; }
+  const parts = orderToKitParts(o);
+  if(!parts.length){ g('otkMsg').textContent = 'У замовленні не лишилось позицій.'; return; }
+  const kitId = nextKitId++;
+  const usedSku = new Set(kits.map(k => String(k.sku || '').toUpperCase()));
+  let skuN = kits.length + 1; while(usedSku.has('SKU-' + String(skuN).padStart(3, '0'))) skuN++;
+  const kit = {id: kitId, sku: 'SKU-' + String(skuN).padStart(3, '0'), name, type: 'Набір', components: parts.map(p => ({catalogId: p.k.id, refType: 'kit', amount: p.qty})), composition: [], weight: 0, logistics: 0, marketing: 0, price, qty: 0, collapsed: true};
+  kits.push(kit);
+  const replace = !!g('otkReplace').checked;
+  if(replace) o.items = [{kitId, qty: 1, price}];
+  g('orderToKitDlg').remove();
+  scheduleSave();
+  try{ renderKits(); }catch(e){}
+  try{ renderOrders(); }catch(e){}
+  try{ renderSummary(); renderChart(); }catch(e){}
+  alert(`Набір «${name}» (${kit.sku}) створено в «Товарах»: ${parts.length} поз., ціна ${fmt(price)} грн.` + (replace ? '\nУ замовленні позиції замінено одним рядком цього набору.' : '\nЗамовлення не змінено.'));
+}
+
 /* ---------- оформлення повернення прямо із замовлення ---------- */
 function orderReturnOpen(id){
   const o = orderById(id); if(!o) return;
@@ -17229,6 +17298,7 @@ function orderExpandedHtml(o, num){
           <button class="btn btn-sm" onclick="printTtnSticker(${o.id})" title="Надрукувати наклейку ТТН (НП 100×100; Укрпошта — PDF)">🖨 Наклейка ТТН</button>
           <button class="btn btn-sm" onclick="whyNotInPacker(${o.id})" title="Перевірити, чи це замовлення є на сервері й чому наборщик його показує або ховає">🔎 Чому не в наборщику</button>
           <button class="btn btn-sm" onclick="refreshOrderPrices(${o.id})" title="Підставити поточні ціни продажу з «Товарів» у всі позиції цього замовлення">🔄 Оновити ціни</button>
+          <button class="btn btn-sm" onclick="orderToKitOpen(${o.id})" title="Створити в «Товарах» новий набір з усіх позицій цього замовлення">📦 Зробити набір</button>
           <button class="btn-ghost" onclick="removeOrder(${o.id})" aria-label="Видалити замовлення">×</button>
         </div>
       </div>
