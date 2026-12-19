@@ -500,7 +500,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.217 · 19.12.2026 16:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.218 · 19.12.2026 17:21</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -934,6 +934,7 @@
     <p class="hint" style="margin:6px 0 0;">
       Один рядок = одна позиція товару. Колонки (назви можуть відрізнятись): <strong>№ замовлення</strong> (щоб згрупувати кілька товарів в одне замовлення), <strong>Дата</strong>, <strong>Клієнт</strong>, <strong>Телефон</strong>, <strong>SKU</strong> (артикул набору з довідника «Товари»), <strong>Кількість</strong>, необов'язково — <strong>Ціна</strong>, <strong>Спосіб доставки</strong>, <strong>Місто</strong>, <strong>Відділення</strong>, <strong>Індекс</strong>, <strong>Адреса</strong>, <strong>ТТН</strong> (номер, якщо вже створена), <strong>Оплачено</strong>/<strong>Відправлено</strong>/<strong>Доставлено</strong> (так/ні), <strong>Примітка</strong>.
       Якщо якийсь товар не знайдеться в довіднику — програма запитає по кожному окремо, чи створити для нього новий SKU (можна буде донастроїти склад і ціну пізніше).
+      Для Нової Пошти місто й відділення підбираються автоматично з колонок «Місто», «Відділення» (номер, напр. «3» чи «Поштомат 5») і, якщо таке місто є в кількох областях, «Область». Потім з'явиться кнопка «Створити ТТН». «Оплачено»: «Оплачено на карту» — без накладеного; «При отриманні» — накладений платіж на суму замовлення.
     </p>
   </details>
 
@@ -3026,7 +3027,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86217; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86218; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -12149,12 +12150,62 @@ async function updateNpCodAmount(orderId){
 
 let npWaybillInFlight = new Set();
 
+// Автопідбір міста й відділення НП за текстом (місто + «№3» / «Відділення 3» / «Поштомат 5»).
+// Ставить лише однозначний збіг; інакше повертає причину — тоді людина вибирає вручну, як раніше.
+async function npAutoResolveOrder(o){
+  if(!o || o.deliveryMethod !== 'Нова Пошта' || o.npDeliveryType === 'courier') return {ok:false, why:''};
+  if(o.cityRef && o.warehouseRef) return {ok:true};
+  const who = o.customer || 'без імені';
+  if(!npApiKey) return {ok:false, why:`${who}: не вказано API-ключ НП`};
+  const norm = s => String(s||'').toLowerCase().replace(/[ʼ’`']/g, "'").replace(/^(м\.|місто|смт\.?|с\.|село|селище)\s*/, '').trim();
+  if(!o.cityRef){
+    const cityName = norm(String(o.city||'').split(',')[0]);
+    if(cityName.length < 2) return {ok:false, why:`${who}: не вказано місто`};
+    const data = await npApiCall('Address', 'searchSettlements', {CityName: cityName, Limit: 50, Page: 1});
+    let c = ((data && data[0] && data[0].Addresses) || []).filter(a => norm(a.MainDescription) === cityName && Number(a.Warehouses) > 0);
+    const reg = String(o.region||'').toLowerCase().replace(/\s*(обл\.?|область).*$/, '').trim().slice(0, 5);
+    if(reg && c.length > 1) c = c.filter(a => String(a.Area||'').toLowerCase().startsWith(reg));
+    if(c.length > 1){ const towns = c.filter(a => /^м/.test(String(a.SettlementTypeCode||''))); if(towns.length === 1) c = towns; }
+    if(c.length !== 1) return {ok:false, why: c.length ? `${who}: «${o.city}» є в кількох областях — вкажіть область` : `${who}: місто «${o.city}» не знайдено в НП`};
+    const a = c[0];
+    o.city = a.Present || a.MainDescription; o.cityRef = a.DeliveryCity || a.Ref; o.settlementRef = a.Ref || '';
+  }
+  const num = (String(o.warehouseDesc||'').match(/\d+/) || [])[0];
+  if(!num) return {ok:false, why:`${who}: не вказано номер відділення`};
+  const list = await npFetchAllWarehouses(o.cityRef);
+  const wantPost = /поштомат/i.test(o.warehouseDesc);
+  let w = list.filter(x => String(x.Number) === num);
+  if(w.length > 1) w = w.filter(x => /поштомат/i.test(x.Description||'') === wantPost);
+  if(w.length !== 1) return {ok:false, why:`${who}: ${wantPost ? 'поштомат' : 'відділення'} №${num} у місті «${String(o.city).split(',')[0]}» не знайдено`};
+  o.warehouseRef = w[0].Ref; o.warehouseDesc = w[0].Description;
+  return {ok:true};
+}
+// Масове створення ТТН НП для вибраних замовлень (по черзі, тим самим кодом, що й кнопка в картці)
+async function bulkCreateNpTtn(ids, btn){
+  const list = ids.map(orderById).filter(o => o && !o.ttnNumber);
+  const noPay = list.filter(o => !o.paid && !(Number(o.codAmount) > 0));
+  if(noPay.length && !confirm(`Ці замовлення НЕ оплачені і без накладеного платежу — гроші за них не прийдуть:\n\n${noPay.map(o => '• ' + (o.customer || 'без імені') + ' — ' + fmt(calcOrder(o).total) + ' грн').join('\n')}\n\nВсе одно створити для них ТТН? («Скасувати» — пропустити їх)`)){
+    list.splice(0, list.length, ...list.filter(o => !noPay.includes(o)));
+  }
+  if(!list.length) return;
+  if(!confirm(`Створити ТТН Нової Пошти для ${list.length} замовлень?\n\n${list.map(o => '• ' + (o.customer || 'без імені') + ', ' + String(o.city||'').split(',')[0] + ', ' + (o.paid ? 'оплачено' : 'накладений ' + fmt(o.codAmount) + ' грн')).join('\n')}`)) return;
+  if(btn){ btn.disabled = true; }
+  const ok = [], bad = [];
+  for(const o of list){
+    if(btn) btn.textContent = `Створюю ${ok.length + bad.length + 1} з ${list.length}...`;
+    await createNpWaybill(o.id);
+    (o.ttnNumber ? ok : bad).push(o);
+  }
+  renderOrders(); renderOrdersSummary(); scheduleSave();
+  if(btn){ btn.textContent = `ТТН створено: ${ok.length}${bad.length ? ', помилки: ' + bad.length : ''}`; }
+  if(bad.length) alert(`Не вдалося створити ТТН (${bad.length}):\n\n${bad.map(o => '• ' + (o.customer || 'без імені')).join('\n')}\n\nВідкрийте ці замовлення — причина написана в картці під кнопкою «Створити ТТН» і в «Потребує уваги».`);
+}
 async function createNpWaybill(orderId){
   const o = orderById(orderId);
   if(!o) return;
   if(!blGuard(o)) return;
   applyFreeShipping(o); // поріг безкоштовної доставки — перед створенням накладної
-  const resultEl = document.getElementById(`ttn-result-${orderId}`);
+  const resultEl = document.getElementById(`ttn-result-${orderId}`) || document.createElement('div'); // картка може бути згорнута (масове створення)
   const btnEl = document.getElementById(`np-create-btn-${orderId}`);
   if(npWaybillInFlight.has(orderId)) return;
 
@@ -20061,6 +20112,7 @@ const CITY_KEYS = ['місто','город','city','куди','адресадо
 const WAREHOUSE_KEYS = ['відділення','отделение','warehouse','поштомат'];
 const INDEX_KEYS = ['індекс','индекс','index'];
 const ADDR_KEYS = ['адреса','адрес','address'];
+const REGION_KEYS = ['область','регіон','region'];
 const NOTE_KEYS = ['примітка','примечание','коментар','комментарий','note'];
 const TTN_KEYS = ['ттн','декларація','декларация','накладна','накладная','ttn'];
 const PAID_KEYS = ['оплачено','оплата','paid'];
@@ -20281,7 +20333,8 @@ async function handleOrdersExcelFile(file){
         paidKey: findKey(rowKeys, PAID_KEYS),
         shippedKey: findKey(rowKeys, SHIPPED_KEYS),
         deliveredKey: findKey(rowKeys, DELIVERED_KEYS),
-        packKey: findKey(rowKeys, PACK_KEYS)
+        packKey: findKey(rowKeys, PACK_KEYS),
+        regionKey: findKey(rowKeys, REGION_KEYS)
       };
       if(!keys.skuKey && !keys.itemNameKey) return; // цей аркуш не схожий на список замовлень — пропускаємо
       anyQtyOrSkuFound = true;
@@ -20340,7 +20393,7 @@ async function handleOrdersExcelFile(file){
 
     // ---- прохід 2: тепер, коли потрібні SKU вже (можливо) створені, будуємо замовлення ----
     let ordersCreated = 0, itemsAdded = 0, itemsSkipped = 0;
-    const skippedNames = [];
+    const skippedNames = [], createdIds = [];
 
     sheetContexts.forEach(({sheetName, rows, keys}) => {
       const groups = new Map();
@@ -20376,7 +20429,7 @@ async function handleOrdersExcelFile(file){
           items:[], notes: keys.noteKey ? String(first[keys.noteKey]||'').trim() : '',
           collapsed:true, stockDeducted:false,
           deliveryMethod: deliveryMethodVal,
-          city: destSplit.city, cityRef:'', warehouseRef:'',
+          city: destSplit.city, cityRef:'', warehouseRef:'', region: keys.regionKey ? String(first[keys.regionKey]||'').trim() : '',
           warehouseDesc: keys.warehouseKey ? String(first[keys.warehouseKey]||'').trim() : destSplit.warehouse,
           ukrIndex: keys.indexKey ? String(first[keys.indexKey]||'').trim() : '',
           address: keys.addrKey ? String(first[keys.addrKey]||'').trim() : '',
@@ -20411,8 +20464,11 @@ async function handleOrdersExcelFile(file){
         });
 
         if(order.items.length > 0){
+          // «Оплата: при отриманні / накладений платіж» → контроль оплати на суму замовлення
+          if(!order.paid && keys.paidKey && /приотриман|накладен|післяплат|наложен/.test(normKey(String(first[keys.paidKey]||'')))) order.codAmount = calcOrder(order).total;
           orders.push(order);
           ordersCreated++;
+          createdIds.push(order.id);
         } else {
           nextOrderId--; // жодного товару не розпізнано — це замовлення не створюємо
         }
@@ -20428,7 +20484,29 @@ async function handleOrdersExcelFile(file){
     if(itemsSkipped > 0){
       msg += ` Пропущено ${itemsSkipped} позицій — SKU/назву не знайдено (і не створено): ${skippedNames.slice(0,8).join(', ')}${skippedNames.length>8?'…':''}.`;
     }
-    setOrdersExcelStatus(msg, itemsSkipped>0 ? 'error' : 'ok');
+    setOrdersExcelStatus(msg + (createdIds.length ? ' Підбираю місто й відділення НП...' : ''), 'loading');
+    // вага з довідника + автоматичний підбір міста/відділення НП (щоб не вибирати вручну)
+    const npFails = [];
+    for(const id of createdIds){
+      try{ autoUpdateWeightSilently(id); }catch(e){}
+      const o = orderById(id);
+      if(!o || o.deliveryMethod !== 'Нова Пошта') continue;
+      try{ const r = await npAutoResolveOrder(o); if(!r.ok && r.why) npFails.push(r.why); }
+      catch(e){ npFails.push(`${o.customer || 'без імені'}: ${e.message}`); }
+    }
+    renderOrders(); renderOrdersSummary(); scheduleSave();
+    const ready = createdIds.map(orderById).filter(o => o && o.deliveryMethod === 'Нова Пошта' && o.cityRef && o.warehouseRef && !o.ttnNumber);
+    if(createdIds.length) msg += ` Місто й відділення НП підібрано: ${ready.length} з ${createdIds.filter(id => (orderById(id)||{}).deliveryMethod === 'Нова Пошта').length}.`;
+    if(npFails.length) msg += ` Оберіть вручну: ${npFails.join('; ')}.`;
+    setOrdersExcelStatus(msg, (itemsSkipped>0 || npFails.length) ? 'error' : 'ok');
+    if(ready.length){
+      const el = document.getElementById('ordersExcelStatus');
+      const b = document.createElement('button');
+      b.className = 'btn btn-primary btn-sm'; b.type = 'button'; b.style.marginLeft = '8px';
+      b.textContent = `Створити ТТН для ${ready.length} зам.`;
+      b.onclick = () => bulkCreateNpTtn(ready.map(o => o.id), b);
+      el.appendChild(b);
+    }
   }catch(err){
     setOrdersExcelStatus('Помилка: ' + err.message, 'error');
   }finally{
