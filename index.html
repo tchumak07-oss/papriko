@@ -494,7 +494,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.215 · 19.12.2026 16:23</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.216 · 19.12.2026 16:28</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3020,7 +3020,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86215; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86216; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -17901,7 +17901,7 @@ function renderOrdersSummary(){
     <div class="card"><div class="label">Відправлено</div><div class="value">${shippedCount}</div></div>
     <div class="card profit"><div class="label">Сума всіх замовлень</div><div class="value">${fmt(total)} грн</div></div>
     <div class="card profit"><div class="label">Сплачено</div><div class="value">${fmt(paid)} грн</div><button class="btn btn-sm" type="button" style="margin-top:8px;font-size:12px;padding:3px 8px;" onclick="showUnpaidOrders(false)">Неоплачені</button> <button class="btn btn-sm" type="button" style="margin-top:8px;font-size:12px;padding:3px 8px;" onclick="showUnpaidOrders(true)">Неоплачені юрособи</button> <button class="btn btn-sm" type="button" style="margin-top:8px;font-size:12px;padding:3px 8px;" onclick="showDupOrders()">🔍 Дублі</button> <button class="btn btn-sm" type="button" style="margin-top:8px;font-size:12px;padding:3px 8px;" onclick="showPhotoReport()">📷 Звіт по фото</button></div>
-    <div class="card profit" id="expectedCard"><div class="label">Ще прийде <span class="hint">(неоплачені в дорозі й на відділенні)</span></div><div class="value">${fmt(exp.transit.sum + exp.branch.sum)} грн</div><div class="hint" style="margin-top:6px;line-height:1.5;">🚚 В дорозі: ${exp.transit.n} · ${fmt(exp.transit.sum)} грн<br>📬 На відділенні: ${exp.branch.n} · ${fmt(exp.branch.sum)} грн</div><button class="btn btn-sm" type="button" style="margin-top:8px;font-size:12px;padding:3px 8px;" onclick="showExpectedOrders()">Список</button></div>
+    <div class="card profit" id="expectedCard"><div class="label" title="Неоплачені посилки, які в дорозі або чекають на відділенні">Ще прийде</div><div class="value">${fmt(exp.transit.sum + exp.branch.sum)} грн</div><div style="margin-top:6px;font-size:12px;line-height:1.45;color:var(--text-muted);white-space:nowrap;">🚚 в дорозі ${exp.transit.n} · ${fmt(exp.transit.sum)}<br>📬 на відділ. ${exp.branch.n} · ${fmt(exp.branch.sum)}</div><button class="btn btn-sm" type="button" style="margin-top:8px;font-size:12px;padding:3px 8px;" onclick="showExpectedOrders()">Список</button></div>
 
     <div class="card"><div class="label">Повернення (окремо)</div><div class="value">${retList.length} · ${fmt(retSum)} грн</div><button class="btn btn-sm" type="button" style="margin-top:8px;font-size:12px;padding:3px 8px;" onclick="showSection('returns')">Відкрити реєстр</button></div>
   `;
