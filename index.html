@@ -500,7 +500,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.218 · 19.12.2026 17:21</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.219 · 19.12.2026 20:15</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -900,6 +900,7 @@
           <button class="btn btn-sm" onclick="toggleOrderTextForm()">📋 Розпізнати з тексту</button>
           <button class="btn btn-sm" onclick="document.getElementById('ordersExcelInput').click()">Завантажити з Excel</button>
           <button class="btn btn-sm" onclick="openNpImportModal()">Додати ТТН з кабінету НП</button>
+          <button class="btn btn-sm" onclick="npAutoResolveOpen()">📍 Підібрати місто й відділення НП</button>
           <div class="mmGroup">Звірка й оплати</div>
           <button class="btn btn-sm" onclick="openTrackLookupModal()">Перевірити трек-номер</button>
           <button class="btn btn-sm" onclick="document.getElementById('deliveryReportInput').click()">Звіт доставки НП (Excel)</button>
@@ -3027,7 +3028,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86218; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86219; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -12152,7 +12153,43 @@ let npWaybillInFlight = new Set();
 
 // Автопідбір міста й відділення НП за текстом (місто + «№3» / «Відділення 3» / «Поштомат 5»).
 // Ставить лише однозначний збіг; інакше повертає причину — тоді людина вибирає вручну, як раніше.
-async function npAutoResolveOrder(o){
+// Працює з КОПІЄЮ полів і записує результат у свіжий об'єкт замовлення: поки чекаємо відповідь НП,
+// синхронізація з базою може замінити масив orders новими об'єктами — запис у старий тоді губився.
+async function npAutoResolveOrder(orig){
+  if(!orig) return {ok:false, why:''};
+  const o = {customer: orig.customer, city: orig.city, cityRef: orig.cityRef, settlementRef: orig.settlementRef, warehouseRef: orig.warehouseRef, warehouseDesc: orig.warehouseDesc, region: orig.region, deliveryMethod: orig.deliveryMethod, npDeliveryType: orig.npDeliveryType};
+  const r = await npAutoResolveFields(o);
+  const live = orderById(orig.id);
+  if(live && !live.ttnNumber){
+    if(o.cityRef && o.cityRef !== live.cityRef){ live.city = o.city; live.cityRef = o.cityRef; live.settlementRef = o.settlementRef || ''; }
+    if(o.warehouseRef){ live.warehouseRef = o.warehouseRef; live.warehouseDesc = o.warehouseDesc; }
+    if(o.cityRef || o.warehouseRef) scheduleSave();
+  }
+  return r;
+}
+// кнопка «Підібрати місто й відділення НП»: для всіх ще не відправлених замовлень НП без вибраного відділення
+async function npAutoResolveOpen(){
+  const list = orders.filter(o => o.deliveryMethod === 'Нова Пошта' && o.npDeliveryType !== 'courier' && !o.ttnNumber && !o.shipped && o.status !== 'Скасовано' && !isArchived(o) && (!o.cityRef || !o.warehouseRef) && o.city);
+  if(!list.length){ setOrdersExcelStatus('Немає замовлень НП без вибраного міста/відділення.', 'ok'); return; }
+  setOrdersExcelStatus(`Підбираю місто й відділення НП для ${list.length} замовлень...`, 'loading');
+  const fails = [], ids = list.map(o => o.id);
+  for(const id of ids){
+    try{ const r = await npAutoResolveOrder(orderById(id)); if(!r.ok && r.why) fails.push(r.why); }
+    catch(e){ fails.push(`${(orderById(id)||{}).customer || 'без імені'}: ${e.message}`); }
+  }
+  renderOrders(); renderOrdersSummary(); scheduleSave();
+  const ready = ids.map(orderById).filter(o => o && o.cityRef && o.warehouseRef && !o.ttnNumber);
+  setOrdersExcelStatus(`Підібрано: ${ready.length} з ${ids.length}.` + (fails.length ? ` Оберіть вручну: ${fails.join('; ')}.` : ''), fails.length ? 'error' : 'ok');
+  if(ready.length){
+    const el = document.getElementById('ordersExcelStatus');
+    const b = document.createElement('button');
+    b.className = 'btn btn-primary btn-sm'; b.type = 'button'; b.style.marginLeft = '8px';
+    b.textContent = `Створити ТТН для ${ready.length} зам.`;
+    b.onclick = () => bulkCreateNpTtn(ready.map(o => o.id), b);
+    el.appendChild(b);
+  }
+}
+async function npAutoResolveFields(o){
   if(!o || o.deliveryMethod !== 'Нова Пошта' || o.npDeliveryType === 'courier') return {ok:false, why:''};
   if(o.cityRef && o.warehouseRef) return {ok:true};
   const who = o.customer || 'без імені';
@@ -12194,14 +12231,15 @@ async function bulkCreateNpTtn(ids, btn){
   for(const o of list){
     if(btn) btn.textContent = `Створюю ${ok.length + bad.length + 1} з ${list.length}...`;
     await createNpWaybill(o.id);
-    (o.ttnNumber ? ok : bad).push(o);
+    const live = orderById(o.id) || o;
+    (live.ttnNumber ? ok : bad).push(live);
   }
   renderOrders(); renderOrdersSummary(); scheduleSave();
   if(btn){ btn.textContent = `ТТН створено: ${ok.length}${bad.length ? ', помилки: ' + bad.length : ''}`; }
   if(bad.length) alert(`Не вдалося створити ТТН (${bad.length}):\n\n${bad.map(o => '• ' + (o.customer || 'без імені')).join('\n')}\n\nВідкрийте ці замовлення — причина написана в картці під кнопкою «Створити ТТН» і в «Потребує уваги».`);
 }
 async function createNpWaybill(orderId){
-  const o = orderById(orderId);
+  let o = orderById(orderId);
   if(!o) return;
   if(!blGuard(o)) return;
   applyFreeShipping(o); // поріг безкоштовної доставки — перед створенням накладної
@@ -12317,6 +12355,8 @@ async function createNpWaybill(orderId){
     const doc = docData && docData[0];
     if(!doc || !doc.IntDocNumber) throw new Error('Накладну не створено — немає номера у відповіді');
 
+    // поки чекали НП, синхронізація могла замінити об'єкт замовлення — пишемо номер у свіжий, інакше ТТН «губиться»
+    o = orderById(orderId) || o;
     o.ttnNumber = doc.IntDocNumber;
     o.ttnRef = doc.Ref;
     setTimeout(() => cbAutoAfterTtn(o), 0);
