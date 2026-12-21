@@ -500,7 +500,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.219 · 19.12.2026 20:15</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.220 · 21.12.2026 12:14</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3028,7 +3028,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86219; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86220; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -3199,6 +3199,11 @@ function scheduleSave(){
             }
             ['ttnNumber','ttnRef','ukrTtnNumber','ukrShipmentUuid','npStatusText','npStatusCode','npReturned','status','atBranchSince','delivered','deliveredDate','packed','packedAt','packedTs','packedBy','packPhotoId','packPhotoN','packNoPhoto','packPhotoPurged','labelPrinted','labelPrintedAt','labelPrintedBy','returnDone','returnKeep','shipped','shippedBy','shippedMarkAt','packerSent','packerSentAt','shippedDate','paidDate','paidDateGuess','paidVia','shipConfirmed']
               .forEach(f => { if(ro[f] && !lo[f]) lo[f] = ro[f]; });
+            // місто/відділення НП, вибрані на іншому пристрої, не затираємо своєю старою копією (поля парні — копіюємо разом)
+            if(!lo.ttnNumber){
+              if(ro.cityRef && !lo.cityRef){ lo.city = ro.city; lo.cityRef = ro.cityRef; lo.settlementRef = ro.settlementRef || ''; }
+              if(ro.warehouseRef && !lo.warehouseRef && (!lo.cityRef || lo.cityRef === ro.cityRef)){ lo.warehouseRef = ro.warehouseRef; lo.warehouseDesc = ro.warehouseDesc; }
+            }
           });
           resolveDuplicateOrderIds();
           dedupeSiteOrders();
@@ -12159,13 +12164,27 @@ async function npAutoResolveOrder(orig){
   if(!orig) return {ok:false, why:''};
   const o = {customer: orig.customer, city: orig.city, cityRef: orig.cityRef, settlementRef: orig.settlementRef, warehouseRef: orig.warehouseRef, warehouseDesc: orig.warehouseDesc, region: orig.region, deliveryMethod: orig.deliveryMethod, npDeliveryType: orig.npDeliveryType};
   const r = await npAutoResolveFields(o);
-  const live = orderById(orig.id);
-  if(live && !live.ttnNumber){
-    if(o.cityRef && o.cityRef !== live.cityRef){ live.city = o.city; live.cityRef = o.cityRef; live.settlementRef = o.settlementRef || ''; }
-    if(o.warehouseRef){ live.warehouseRef = o.warehouseRef; live.warehouseDesc = o.warehouseDesc; }
-    if(o.cityRef || o.warehouseRef) scheduleSave();
-  }
+  if(o.cityRef || o.warehouseRef) npResolvedCache[orig.id] = o;
+  npApplyResolved(orig.id);
   return r;
+}
+// знайдене НП-місто/відділення запам'ятовуємо й записуємо у СВІЖЕ замовлення; повторюємо через кілька секунд,
+// бо синхронізація з базою (інший пристрій/вкладка) може в цей момент підмінити замовлення старою копією
+const npResolvedCache = {};
+function npApplyResolved(id){
+  const o = npResolvedCache[id], live = orderById(id);
+  if(!o || !live || live.ttnNumber) return false;
+  let ch = false;
+  if(o.cityRef && !live.cityRef){ live.city = o.city; live.cityRef = o.cityRef; live.settlementRef = o.settlementRef || ''; ch = true; }
+  if(o.warehouseRef && !live.warehouseRef && live.cityRef === o.cityRef){ live.warehouseRef = o.warehouseRef; live.warehouseDesc = o.warehouseDesc; ch = true; }
+  if(ch) scheduleSave();
+  return ch;
+}
+function npReapplyResolvedLater(ids){
+  [4000, 12000, 30000].forEach(ms => setTimeout(() => {
+    let ch = false; ids.forEach(id => { if(npApplyResolved(id)) ch = true; });
+    if(ch){ renderOrders(); renderOrdersSummary(); }
+  }, ms));
 }
 // кнопка «Підібрати місто й відділення НП»: для всіх ще не відправлених замовлень НП без вибраного відділення
 async function npAutoResolveOpen(){
@@ -12177,6 +12196,7 @@ async function npAutoResolveOpen(){
     try{ const r = await npAutoResolveOrder(orderById(id)); if(!r.ok && r.why) fails.push(r.why); }
     catch(e){ fails.push(`${(orderById(id)||{}).customer || 'без імені'}: ${e.message}`); }
   }
+  npReapplyResolvedLater(ids);
   renderOrders(); renderOrdersSummary(); scheduleSave();
   const ready = ids.map(orderById).filter(o => o && o.cityRef && o.warehouseRef && !o.ttnNumber);
   setOrdersExcelStatus(`Підібрано: ${ready.length} з ${ids.length}.` + (fails.length ? ` Оберіть вручну: ${fails.join('; ')}.` : ''), fails.length ? 'error' : 'ok');
@@ -20534,6 +20554,7 @@ async function handleOrdersExcelFile(file){
       try{ const r = await npAutoResolveOrder(o); if(!r.ok && r.why) npFails.push(r.why); }
       catch(e){ npFails.push(`${o.customer || 'без імені'}: ${e.message}`); }
     }
+    npReapplyResolvedLater(createdIds);
     renderOrders(); renderOrdersSummary(); scheduleSave();
     const ready = createdIds.map(orderById).filter(o => o && o.deliveryMethod === 'Нова Пошта' && o.cityRef && o.warehouseRef && !o.ttnNumber);
     if(createdIds.length) msg += ` Місто й відділення НП підібрано: ${ready.length} з ${createdIds.filter(id => (orderById(id)||{}).deliveryMethod === 'Нова Пошта').length}.`;
