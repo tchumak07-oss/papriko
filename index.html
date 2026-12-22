@@ -500,7 +500,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.222 · 22.12.2026 14:55</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.223 · 22.12.2026 15:09</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3028,7 +3028,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86222; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86223; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8740,14 +8740,6 @@ async function tgReply(replyTo, html){
       body: JSON.stringify({chat_id: tgChatId, text: html, parse_mode:'HTML', reply_parameters: {message_id: replyTo, allow_sending_without_reply: true}})});
   }catch(e){ console.warn('tgReply', e.message); }
 }
-async function tgDownloadPhoto(fileId){
-  const fileData = await (await fetch(`https://api.telegram.org/bot${tgBotToken}/getFile?file_id=${fileId}`)).json();
-  if(!fileData.ok) throw new Error(fileData.description || 'Не вдалося отримати файл');
-  const blob = await (await fetch(`https://api.telegram.org/file/bot${tgBotToken}/${fileData.result.file_path}`)).blob();
-  const data = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1]); r.onerror = reject; r.readAsDataURL(blob); });
-  const fp = String(fileData.result.file_path || '').toLowerCase();
-  return {data, mediaType: fp.endsWith('.png') ? 'image/png' : fp.endsWith('.webp') ? 'image/webp' : 'image/jpeg'};
-}
 const TG_SCREEN_SCHEMA = {type:'object', additionalProperties:false,
   required:['isOrder','name','phone','region','city','carrier','branchType','branchNumber','branchText','postIndex','payment','items','specialRequest','source','discountUah','notes'],
   properties:{
@@ -8778,30 +8770,37 @@ function tgScreenSystemPrompt(){
     '- notes — коротко важливе, чого немає в інших полях (район, прохання, сумніви). Нічого не вигадуй.\n\n' +
     'Довідник товарів (SKU | назва | тип | ціна):\n' + list;
 }
-async function extractOrderForBot(images, caption){
-  if(!anthropicApiKey) throw new Error('Не вказано API-ключ Anthropic (Налаштування доставки → «Ключ для розпізнавання»)');
-  const content = images.map(im => ({type:'image', source:{type:'base64', media_type: im.mediaType, data: im.data}}));
-  content.push({type:'text', text: (images.length > 1 ? 'Скріни однієї переписки з одним клієнтом. ' : '') + 'Витягни дані замовлення.' + (caption ? '\nПідпис до скріна від нашого працівника: ' + caption : '')});
-  const res = await fetch('https://api.anthropic.com/v1/messages', {method:'POST',
-    headers:{'Content-Type':'application/json', 'x-api-key': anthropicApiKey, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true'},
-    body: JSON.stringify({model:'claude-sonnet-4-6', max_tokens: 2000,
+// Фото з Telegram браузер завантажити не може (сервер файлів Telegram не дозволяє це сторінкам з інших сайтів),
+// тому розпізнає наш сервер: кладемо завдання в базу (spice-app/tgjob-…), сервер (~/papriko-agent/tgworker.py)
+// завантажує фото, питає Claude і записує результат у той самий документ; ми чекаємо його й створюємо замовлення тут.
+async function extractOrderViaServer(msgs, caption){
+  if(!fbDb) throw new Error('немає зв\'язку з базою');
+  const ref = fbDb.collection('spice-app').doc('tgjob-' + String(tgChatId).replace(/\D/g, '') + '_' + msgs[0].message_id);
+  const text = (msgs.length > 1 ? 'Скріни однієї переписки з одним клієнтом. ' : '') + 'Витягни дані замовлення.' + (caption ? '\nПідпис до скріна від нашого працівника: ' + caption : '');
+  await ref.set({tgjobState:'new', created: new Date().toISOString(), fileIds: msgs.map(m => m.photo[m.photo.length - 1].file_id), text,
+    request: JSON.stringify({model:'claude-sonnet-4-6', max_tokens: 2000,
       system:[{type:'text', text: tgScreenSystemPrompt(), cache_control:{type:'ephemeral'}}],
-      messages:[{role:'user', content}],
       output_config:{format:{type:'json_schema', schema: TG_SCREEN_SCHEMA}}})});
-  const data = await res.json();
-  if(!res.ok) throw new Error((data && data.error && data.error.message) || ('Помилка розпізнавання ' + res.status));
-  if(data.stop_reason === 'refusal') throw new Error('Claude відмовився розпізнавати цей скрін');
-  if(data.stop_reason === 'max_tokens') throw new Error('Відповідь обрізано — спробуйте ще раз');
-  const txt = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
-  return JSON.parse(txt);
+  try{
+    const d = await new Promise((resolve, reject) => {
+      let unsub = () => {};
+      const timer = setTimeout(() => { unsub(); reject(new Error('сервер розпізнавання не відповів за 3 хв')); }, 180000);
+      unsub = ref.onSnapshot(s => {
+        const v = s.data(); if(!v) return;
+        if(v.tgjobState === 'done'){ clearTimeout(timer); unsub(); resolve(v); }
+        else if(v.tgjobState === 'error'){ clearTimeout(timer); unsub(); reject(new Error(v.error || 'помилка сервера розпізнавання')); }
+      }, err => { clearTimeout(timer); reject(err); });
+    });
+    return JSON.parse(d.result);
+  } finally {
+    ref.delete().catch(() => {});
+  }
 }
 async function handleTelegramOrderScreens(msgs){
   const replyTo = msgs[0].message_id;
   try{
-    const images = [];
-    for(const m of msgs) images.push(await tgDownloadPhoto(m.photo[m.photo.length - 1].file_id));
     const caption = msgs.map(m => m.caption || '').filter(Boolean).join('\n');
-    const ex = await extractOrderForBot(images, caption);
+    const ex = await extractOrderViaServer(msgs, caption);
     if(!ex.isOrder){
       await tgReply(replyTo, '🤔 Не бачу на скріні даних для відправки (ПІБ, телефон, місто). Якщо це замовлення — створіть його вручну.');
       scheduleSave(); return;
