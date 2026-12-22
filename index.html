@@ -500,7 +500,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.223 · 22.12.2026 15:09</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.224 · 22.12.2026 15:18</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3028,7 +3028,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86223; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86224; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8663,6 +8663,12 @@ function startTelegramPolling(){
   tgPollTimer = setInterval(pollTelegramUpdates, 12000);
 }
 
+// раніше опитування вмикалось лише при першому кліку по розділу меню — після оновлення сторінки група «мовчала»
+(function tgAutoStart(){
+  if(typeof tgBotToken !== 'undefined' && tgBotToken && tgChatId){ startTelegramPolling(); return; }
+  setTimeout(tgAutoStart, 3000);
+})();
+
 function stopTelegramPolling(){
   if(tgPollTimer){ clearInterval(tgPollTimer); tgPollTimer = null; }
 }
@@ -8674,8 +8680,9 @@ async function pollTelegramUpdates(){
   // інакше дві вкладки створять по замовленню з одного й того самого повідомлення.
   tgPollInfo.locked = !!sessionLocked;
   if(sessionLocked) return;
-  if(tgPollInfo.busy) return; // попереднє опитування ще розпізнає скріни — не беремо ті самі повідомлення вдруге
-  tgPollInfo.busy = true;
+  // попереднє опитування ще розпізнає скріни — не беремо ті самі повідомлення вдруге (але не довше 5 хв, щоб не «зависнути» назавжди)
+  if(tgPollInfo.busy && Date.now() - tgPollInfo.busy < 300000) return;
+  tgPollInfo.busy = Date.now();
   const photoGroups = new Map();
   try{
     const url = `https://api.telegram.org/bot${tgBotToken}/getUpdates?timeout=0${tgLastUpdateId ? '&offset='+(tgLastUpdateId+1) : ''}`;
@@ -8720,7 +8727,7 @@ async function pollTelegramUpdates(){
     console.warn('Telegram polling error:', err.message);
     tgPollInfo.err = err.message;
   }finally{
-    tgPollInfo.busy = false;
+    tgPollInfo.busy = 0;
   }
 }
 
