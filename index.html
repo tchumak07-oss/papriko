@@ -500,7 +500,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.225 · 22.12.2026 15:22</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.226 · 22.12.2026 15:28</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3028,7 +3028,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86225; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86226; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8803,6 +8803,15 @@ async function extractOrderViaServer(msgs, caption){
     ref.delete().catch(() => {});
   }
 }
+// чому бот НЕ може сам створити ТТН (createNpWaybill у таких випадках показує вікно, а у фоні відповідати нікому); '' — можна
+function tgTtnBlocker(o){
+  if(!npApiKey) return 'не вказано API-ключ НП';
+  if(!npSender || !npSender.senderRef || !npSender.contactSenderRef || !npSender.sendersPhone || !npSender.citySenderRef || !npSender.senderAddressRef) return 'не налаштовано відправника НП';
+  if(!o.cityRef || !o.warehouseRef) return 'не вибрано місто чи відділення';
+  if(!(Number(o.weight) > 0)) return 'невідома вага';
+  if(typeof blacklistFind === 'function' && blacklistFind(o.phone)) return 'клієнт у чорному списку';
+  return '';
+}
 async function handleTelegramOrderScreens(msgs){
   const replyTo = msgs[0].message_id;
   try{
@@ -8884,16 +8893,31 @@ async function handleTelegramOrderScreens(msgs){
       }
     }
     order.id = allocOrderId();
+    order.collapsed = true; // у списку — згорнуте
     orders.push(order);
     try{ actAdd('Telegram', order.id, order.customer || '', 'Створено зі скріна в Telegram-групі'); }catch(e){}
+    autoUpdateWeightSilently(order.id);
     renderOrders(); renderOrdersSummary(); scheduleSave();
+    // ТТН одразу — лише коли все чисто: НП, відділення знайдено, оплата при отриманні, нема зауважень
+    let ttnLine = '';
+    if(order.deliveryMethod === 'Нова Пошта'){
+      const why = problems.length ? 'спершу перевірте замовлення' : ex.payment !== 'cod' ? 'чекаємо передоплату' : tgTtnBlocker(orderById(order.id) || order);
+      if(why) ttnLine = '\nТТН не створював: ' + why;
+      else {
+        await createNpWaybill(order.id);
+        const live = orderById(order.id) || order;
+        live.collapsed = true;
+        ttnLine = live.ttnNumber ? '\n📦 ТТН: <b>' + escapeHtml(live.ttnNumber) + '</b>' : '\n⚠️ ТТН не вдалося створити — відкрийте замовлення в CRM';
+        renderOrders(); renderOrdersSummary(); scheduleSave();
+      }
+    }
     const c = calcOrder(order);
     const itemsTxt = order.items.map(i => { const k = kits.find(x => x.id === i.kitId); return escapeHtml((k ? k.name : '?') + (i.qty > 1 ? ' ×' + i.qty : '')); }).join(', ') || '—';
     const where = order.deliveryMethod === 'Нова Пошта' ? (String(order.city || '—').split(',')[0] + ', ' + (order.warehouseDesc || 'відділення ?'))
       : order.deliveryMethod === 'Укрпошта' ? ('Укрпошта, ' + (order.ukrCity || '—') + ' ' + (order.ukrIndex || '')) : (order.deliveryMethod + ' ' + (order.address || ''));
     await tgReply(replyTo, (problems.length ? '⚠️' : '✅') + ` <b>Створено замовлення</b>\n${escapeHtml(order.customer || '—')}, ${escapeHtml(order.phone || '—')}\n${escapeHtml(where)}\n${itemsTxt} — <b>${c.total} грн</b>\n` +
       (ex.payment === 'cod' ? 'Оплата при отриманні' : ex.payment === 'prepay' ? 'Передоплата на карту' : 'Оплата: ?') +
-      (problems.length ? '\n\n<b>Перевірте:</b> ' + escapeHtml(problems.join('; ')) : ''));
+      ttnLine + (problems.length ? '\n\n<b>Перевірте:</b> ' + escapeHtml(problems.join('; ')) : ''));
   }catch(err){
     await tgReply(replyTo, '⚠️ Не вдалося обробити скрін: ' + escapeHtml(err.message) + '. Створіть замовлення вручну.');
     try{ scheduleSave(); }catch(e){}
