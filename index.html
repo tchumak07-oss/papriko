@@ -500,7 +500,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.220 · 21.12.2026 12:14</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.221 · 22.12.2026 12:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3028,7 +3028,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86220; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86221; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -20176,6 +20176,8 @@ const REGION_KEYS = ['область','регіон','region'];
 const NOTE_KEYS = ['примітка','примечание','коментар','комментарий','note'];
 const TTN_KEYS = ['ттн','декларація','декларация','накладна','накладная','ttn'];
 const PAID_KEYS = ['оплачено','оплата','paid'];
+const DISCOUNT_KEYS = ['знижка','скидка','discount'];
+const URGENT_KEYS = ['терміново','термінове','срочно','urgent'];
 const SHIPPED_KEYS = ['відправлено','отправлено','shipped','статусвідправки','статусотправки','відправка'];
 const DELIVERED_KEYS = ['доставлено','delivered','отримано','получено'];
 
@@ -20391,6 +20393,8 @@ async function handleOrdersExcelFile(file){
         noteKey: findKey(rowKeys, NOTE_KEYS),
         ttnKey: findKey(rowKeys, TTN_KEYS),
         paidKey: findKey(rowKeys, PAID_KEYS),
+        discountKey: findKey(rowKeys, DISCOUNT_KEYS),
+        urgentKey: findKey(rowKeys, URGENT_KEYS),
         shippedKey: findKey(rowKeys, SHIPPED_KEYS),
         deliveredKey: findKey(rowKeys, DELIVERED_KEYS),
         packKey: findKey(rowKeys, PACK_KEYS),
@@ -20524,6 +20528,11 @@ async function handleOrdersExcelFile(file){
         });
 
         if(order.items.length > 0){
+          // «Знижка»: 30 → 30 грн на замовлення, «10%» → відсоток; «Терміново»: так/1/+ → позначка терміново
+          const discRaw = keys.discountKey ? String(first[keys.discountKey]||'').trim() : '';
+          const discNum = parseFloat(discRaw.replace(',', '.').replace(/[^\d.]/g, ''));
+          if(discRaw && discNum > 0){ order.discountType = /%/.test(discRaw) ? 'percent' : 'amount'; order.discountValue = discNum; }
+          if(keys.urgentKey && parseBoolCell(first[keys.urgentKey])) order.urgent = true;
           // «Оплата: при отриманні / накладений платіж» → контроль оплати на суму замовлення
           if(!order.paid && keys.paidKey && /приотриман|накладен|післяплат|наложен/.test(normKey(String(first[keys.paidKey]||'')))) order.codAmount = calcOrder(order).total;
           orders.push(order);
