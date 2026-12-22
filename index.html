@@ -500,7 +500,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.226 · 22.12.2026 15:28</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.227 · 22.12.2026 15:31</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3028,7 +3028,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86226; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86227; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8837,6 +8837,7 @@ async function handleTelegramOrderScreens(msgs){
     order.region = String(ex.region || '').trim();
     const problems = [], notes = [];
     if(ex.source) notes.push(ex.source + ' · скрін із Telegram-групи');
+    if(caption) notes.push('💬 ' + caption); // підпис до скріна — дослівно в коментар
     if(ex.carrier === 'Укрпошта'){
       order.deliveryMethod = 'Укрпошта'; order.ukrCity = ex.city || ''; order.ukrIndex = ex.postIndex || '';
       if(!order.ukrIndex) problems.push('немає індексу Укрпошти');
@@ -8862,7 +8863,9 @@ async function handleTelegramOrderScreens(msgs){
     }
     if(!order.items.length) problems.push('немає товарів');
     if(Number(ex.discountUah) > 0){ order.discountType = 'amount'; order.discountValue = Number(ex.discountUah); }
-    if(ex.specialRequest) notes.push('⚠️ Особливе побажання: ' + ex.specialRequest);
+    // побажання з переписки (якщо Claude не просто переказав підпис, який уже стоїть дослівно вище)
+    const tgNormTxt = s => String(s || '').toLowerCase().replace(/[^a-zа-яіїєґ0-9]/gi, '');
+    if(ex.specialRequest && !(caption && tgNormTxt(caption).includes(tgNormTxt(ex.specialRequest).slice(0, 25)))) notes.push('⚠️ Особливе побажання: ' + ex.specialRequest);
     if(ex.payment === 'cod'){ order.codAmount = calcOrder(order).total; }
     else if(ex.payment === 'prepay'){ notes.push('💳 Передоплата на карту — перевірте надходження'); }
     else { notes.push('💳 Спосіб оплати не вказано — уточніть'); problems.push('оплата не вказана'); }
