@@ -500,7 +500,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.228 · 22.12.2026 15:36</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.229 · 22.12.2026 16:02</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3028,7 +3028,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86228; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86229; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8813,6 +8813,16 @@ function tgTtnBlocker(o){
   if(cleanRecipientName(o.customer).split(' ').filter(w => w.replace(/[^A-Za-zА-Яа-яІіЇїЄєҐґ]/g,'').length >= 2).length < 2) return 'НП вимагає прізвище та повне ім\'я — допишіть ім\'я в замовленні';
   return '';
 }
+function tgUkrBlocker(o){
+  if(!ukrBearer || !ukrToken) return 'не вказано ключі Укрпошти';
+  if(!ukrSender || !ukrSender.uuid) return 'не налаштовано відправника Укрпошти';
+  if(!o.ukrIndex || !o.ukrCity) return 'немає індексу чи міста';
+  if(!(Number(o.weight) > 0)) return 'невідома вага';
+  if(typeof blacklistFind === 'function' && blacklistFind(o.phone)) return 'клієнт у чорному списку';
+  const nm = splitFullName(o.customer);
+  if(!nm.MiddleName || nm.FirstName === 'Клієнт') return 'Укрпошта для післяплати вимагає ПІБ повністю, з по батькові';
+  return '';
+}
 async function handleTelegramOrderScreens(msgs){
   const replyTo = msgs[0].message_id;
   try{
@@ -8840,8 +8850,17 @@ async function handleTelegramOrderScreens(msgs){
     if(ex.source) notes.push(ex.source + ' · скрін із Telegram-групи');
     if(caption) notes.push('💬 ' + caption); // підпис до скріна — дослівно в коментар
     if(ex.carrier === 'Укрпошта'){
-      order.deliveryMethod = 'Укрпошта'; order.ukrCity = ex.city || ''; order.ukrIndex = ex.postIndex || '';
+      order.deliveryMethod = 'Укрпошта'; order.ukrCity = ex.city || ''; order.ukrIndex = String(ex.postIndex || '').replace(/\D/g, '');
       if(!order.ukrIndex) problems.push('немає індексу Укрпошти');
+      else if(ukrBearer){
+        try{
+          const data = await ukrClassifierCall(`/get_postoffices_by_postindex?pi=${encodeURIComponent(order.ukrIndex)}`);
+          const e = data && data.Entries && data.Entries.Entry && (Array.isArray(data.Entries.Entry) ? data.Entries.Entry[0] : data.Entries.Entry);
+          if(e){ order.ukrCity = order.ukrCity || e.PDCITY_UA || e.CITY_UA || ''; order.ukrOfficeDesc = e.PO_SHORT || e.PO_LONG || ''; }
+          else problems.push('індекс Укрпошти ' + order.ukrIndex + ' не знайдено');
+        }catch(err){ /* класифікатор недоступний — місто з переписки, якщо є */ }
+      }
+      if(!order.ukrCity) problems.push('немає міста для Укрпошти');
     } else if(ex.carrier === 'Самовивіз'){
       order.deliveryMethod = 'Самовивіз'; order.address = ex.city || ex.branchText || '';
     } else {
@@ -8915,14 +8934,16 @@ async function handleTelegramOrderScreens(msgs){
     renderOrders(); renderOrdersSummary(); scheduleSave();
     // ТТН одразу — лише коли все чисто: НП, відділення знайдено, оплата при отриманні, нема зауважень
     let ttnLine = '';
-    if(order.deliveryMethod === 'Нова Пошта'){
-      const why = problems.length ? 'спершу перевірте замовлення' : ex.payment === 'prepay' ? 'чекаємо передоплату' : tgTtnBlocker(orderById(order.id) || order);
+    if(order.deliveryMethod === 'Нова Пошта' || order.deliveryMethod === 'Укрпошта'){
+      const isUp = order.deliveryMethod === 'Укрпошта', live0 = orderById(order.id) || order;
+      const why = problems.length ? 'спершу перевірте замовлення' : ex.payment === 'prepay' ? 'чекаємо передоплату' : (isUp ? tgUkrBlocker(live0) : tgTtnBlocker(live0));
       if(why) ttnLine = '\nТТН не створював: ' + why;
       else {
-        await createNpWaybill(order.id);
+        if(isUp) await createUkrShipment(order.id); else await createNpWaybill(order.id);
         const live = orderById(order.id) || order;
         live.collapsed = true;
-        ttnLine = live.ttnNumber ? '\n📦 ТТН: <b>' + escapeHtml(live.ttnNumber) + '</b>' : '\n⚠️ ТТН не вдалося створити — відкрийте замовлення в CRM';
+        const num = isUp ? live.ukrTtnNumber : live.ttnNumber;
+        ttnLine = num ? '\n📦 ТТН: <b>' + escapeHtml(num) + '</b>' : '\n⚠️ ТТН не вдалося створити — відкрийте замовлення в CRM';
         renderOrders(); renderOrdersSummary(); scheduleSave();
       }
     }
@@ -8930,7 +8951,8 @@ async function handleTelegramOrderScreens(msgs){
     const itemsTxt = order.items.map(i => { const k = kits.find(x => x.id === i.kitId); return escapeHtml((k ? k.name : '?') + (i.qty > 1 ? ' ×' + i.qty : '')); }).join(', ') || '—';
     const where = order.deliveryMethod === 'Нова Пошта' ? (String(order.city || '—').split(',')[0] + ', ' + (order.warehouseDesc || 'відділення ?'))
       : order.deliveryMethod === 'Укрпошта' ? ('Укрпошта, ' + (order.ukrCity || '—') + ' ' + (order.ukrIndex || '')) : (order.deliveryMethod + ' ' + (order.address || ''));
-    await tgReply(replyTo, (problems.length ? '⚠️' : '✅') + ` <b>Створено замовлення</b>\n${escapeHtml(order.customer || '—')}, ${escapeHtml(order.phone || '—')}\n${escapeHtml(where)}\n${itemsTxt} — <b>${c.total} грн</b>\n` +
+    const ttnWarn = /не вдалося|не створював/.test(ttnLine) && !/передоплат/.test(ttnLine);
+    await tgReply(replyTo, (problems.length || ttnWarn ? '⚠️' : '✅') + ` <b>Створено замовлення</b>\n${escapeHtml(order.customer || '—')}, ${escapeHtml(order.phone || '—')}\n${escapeHtml(where)}\n${itemsTxt} — <b>${c.total} грн</b>\n` +
       (ex.payment === 'prepay' ? 'Передоплата на карту (поки контроль оплати ' + c.total + ' грн)' : 'Оплата при отриманні' + (ex.payment === 'cod' ? '' : ' (на скріні не вказано)')) +
       ttnLine + (problems.length ? '\n\n<b>Перевірте:</b> ' + escapeHtml(problems.join('; ')) : ''));
   }catch(err){
@@ -11519,11 +11541,11 @@ function extractUkrDeliveryCost(sh){
 }
 
 async function createUkrShipment(orderId){
-  const o = orderById(orderId);
+  let o = orderById(orderId);
   if(!o) return;
   if(!blGuard(o)) return;
   applyFreeShipping(o); // поріг безкоштовної доставки — перед створенням накладної
-  const resultEl = document.getElementById(`ukr-result-${orderId}`);
+  const resultEl = document.getElementById(`ukr-result-${orderId}`) || document.createElement('div'); // картка може бути згорнута (бот, масове створення)
   const btnEl = document.getElementById(`ukr-create-btn-${orderId}`);
   // захист від подвійного створення (напр. подвійний клік чи повторне натискання, поки перший запит ще виконується) —
   // саме це спричиняло появу "зайвої" декларації в Укрпошті, якої нема в програмі.
@@ -11583,6 +11605,8 @@ async function createUkrShipment(orderId){
     const shipment = await ukrApiCall('POST', '/shipments', shipmentBody);
     if(!shipment || !shipment.barcode) throw new Error('Декларацію не створено — немає ШКІ у відповіді');
 
+    // поки чекали Укрпошту, синхронізація могла замінити об'єкт замовлення — пишемо ШКІ у свіжий, інакше він «губиться»
+    o = orderById(orderId) || o;
     o.ukrTtnNumber = shipment.barcode;
     o.ukrShipmentUuid = shipment.uuid;
     o.ukrRecipientUuid = recClient.uuid;
