@@ -500,7 +500,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.221 · 22.12.2026 12:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.222 · 22.12.2026 14:55</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3028,7 +3028,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86221; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86222; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8674,6 +8674,9 @@ async function pollTelegramUpdates(){
   // інакше дві вкладки створять по замовленню з одного й того самого повідомлення.
   tgPollInfo.locked = !!sessionLocked;
   if(sessionLocked) return;
+  if(tgPollInfo.busy) return; // попереднє опитування ще розпізнає скріни — не беремо ті самі повідомлення вдруге
+  tgPollInfo.busy = true;
+  const photoGroups = new Map();
   try{
     const url = `https://api.telegram.org/bot${tgBotToken}/getUpdates?timeout=0${tgLastUpdateId ? '&offset='+(tgLastUpdateId+1) : ''}`;
     const res = await fetch(url);
@@ -8688,10 +8691,13 @@ async function pollTelegramUpdates(){
       if(upd.callback_query && upd.callback_query.data === 'list_unshipped'){
         await handleListUnshippedCallback(upd.callback_query);
       }
-      if(upd.message && upd.message.photo && String(upd.message.chat.id) === String(tgChatId)){
-        const caption = (upd.message.caption || '').toLowerCase();
-        if((caption.includes('замовлення') || caption.startsWith('/')) && tgMarkProcessed(upd.message)){
-          await handleTelegramOrderPhoto(upd.message);
+      // будь-яке фото від людини в групі — це скрін замовлення (з v0.86.222 підпис «замовлення» не потрібен);
+      // кілька фото одним альбомом — один клієнт, розпізнаємо разом
+      if(upd.message && upd.message.photo && String(upd.message.chat.id) === String(tgChatId) && !(upd.message.from && upd.message.from.is_bot)){
+        if(tgMarkProcessed(upd.message)){
+          const g = upd.message.media_group_id || ('m' + upd.message.message_id);
+          if(!photoGroups.has(g)) photoGroups.set(g, []);
+          photoGroups.get(g).push(upd.message);
         }
       }
       // текстове повідомлення (найчастіше — ПЕРЕСЛАНЕ людиною сповіщення від стороннього бота сайту:
@@ -8709,9 +8715,177 @@ async function pollTelegramUpdates(){
         }
       }
     }
+    for(const msgs of photoGroups.values()) await handleTelegramOrderScreens(msgs);
   }catch(err){
     console.warn('Telegram polling error:', err.message);
     tgPollInfo.err = err.message;
+  }finally{
+    tgPollInfo.busy = false;
+  }
+}
+
+/* ---------- скріни замовлень із Telegram-групи → замовлення (v0.86.222) ---------- */
+// телефон у вигляді 0XXXXXXXXX (так його пишуть у програмі); '' якщо це не український мобільний
+function tgNormPhone(v){
+  let d = String(v||'').replace(/\D/g, '');
+  if(d.length === 12 && d.startsWith('380')) d = '0' + d.slice(3);
+  else if(d.length === 11 && d.startsWith('80')) d = d.slice(1);
+  else if(d.length === 9) d = '0' + d;
+  return (d.length === 10 && d[0] === '0') ? d : '';
+}
+async function tgReply(replyTo, html){
+  if(!tgBotToken || !tgChatId) return;
+  try{
+    await fetch(`https://api.telegram.org/bot${tgBotToken}/sendMessage`, {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({chat_id: tgChatId, text: html, parse_mode:'HTML', reply_parameters: {message_id: replyTo, allow_sending_without_reply: true}})});
+  }catch(e){ console.warn('tgReply', e.message); }
+}
+async function tgDownloadPhoto(fileId){
+  const fileData = await (await fetch(`https://api.telegram.org/bot${tgBotToken}/getFile?file_id=${fileId}`)).json();
+  if(!fileData.ok) throw new Error(fileData.description || 'Не вдалося отримати файл');
+  const blob = await (await fetch(`https://api.telegram.org/file/bot${tgBotToken}/${fileData.result.file_path}`)).blob();
+  const data = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1]); r.onerror = reject; r.readAsDataURL(blob); });
+  const fp = String(fileData.result.file_path || '').toLowerCase();
+  return {data, mediaType: fp.endsWith('.png') ? 'image/png' : fp.endsWith('.webp') ? 'image/webp' : 'image/jpeg'};
+}
+const TG_SCREEN_SCHEMA = {type:'object', additionalProperties:false,
+  required:['isOrder','name','phone','region','city','carrier','branchType','branchNumber','branchText','postIndex','payment','items','specialRequest','source','discountUah','notes'],
+  properties:{
+    isOrder:{type:'boolean'}, name:{type:'string'}, phone:{type:'string'}, region:{type:'string'}, city:{type:'string'},
+    carrier:{type:'string', enum:['Нова Пошта','Укрпошта','Самовивіз','']}, branchType:{type:'string', enum:['відділення','поштомат','']},
+    branchNumber:{type:'string'}, branchText:{type:'string'}, postIndex:{type:'string'},
+    payment:{type:'string', enum:['cod','prepay','unknown']},
+    items:{type:'array', items:{type:'object', additionalProperties:false, required:['sku','text','qty'], properties:{sku:{type:'string'}, text:{type:'string'}, qty:{type:'integer'}}}},
+    specialRequest:{type:'string'}, source:{type:'string'}, discountUah:{type:'number'}, notes:{type:'string'}
+  }};
+function tgScreenSystemPrompt(){
+  const list = kits.filter(k => !k.archived && k.name).map(k => `${k.sku || ''} | ${k.name} | ${k.type || ''} | ${k.price || 0} грн`).join('\n');
+  return 'Ти допомагаєш магазину спецій PAPRIKO оформлювати замовлення зі скріншотів переписки з клієнтами (Facebook Messenger, Instagram, Viber тощо).\n' +
+    'Повідомлення клієнта — сірі бульбашки зліва, повідомлення магазину — сині справа. Дані замовлення беремо з повідомлень клієнта; домовленості магазину (ціна, знижка, заміна) теж враховуємо.\n' +
+    'Правила:\n' +
+    '- isOrder = false, якщо на скрінах немає даних для відправки (хоча б ім\'я, телефону чи міста) — тоді решту полів залиш порожніми.\n' +
+    '- Фраза «Хочу замовити такий набір - 740грн» — це кнопка з реклами Facebook: товар — набір за 740 грн (SKU-005), source = «Facebook (реклама)». Напис «відповів(-ла) на оголошення» теж означає рекламу.\n' +
+    '- source: «Facebook (реклама)», «Facebook», «Instagram», «Viber», «Telegram» або порожньо, якщо не зрозуміло.\n' +
+    '- items: кожен товар окремо; sku — ТОЧНО з довідника нижче (стовпець 1), лише якщо товар однозначно той; якщо не впевнений — sku порожній, а в text опиши, що просив клієнт. qty — кількість (за замовчуванням 1).\n' +
+    '- «+ приправа ...» до набору — окремий товар; якщо розмір не сказано і магазин назвав ціну — вибери товар із такою ціною; «пакет» — найменша фасовка (тип «Пакет» або «пакет» у назві).\n' +
+    '- Заміни в наборі («замість риби — для свинини») — у specialRequest, НЕ окремими товарами.\n' +
+    '- payment: cod — оплата при отриманні / накладений платіж; prepay — на карту / на рахунок / ФОП; unknown — не сказано.\n' +
+    '- carrier: «Нова Пошта», якщо сказано НП/відділення/поштомат або не сказано нічого; «Укрпошта» — якщо Укрпошта або є 5-значний індекс.\n' +
+    '- branchType і branchNumber — номер відділення чи поштомата (лише цифри); якщо клієнт дав лише адресу відділення — branchNumber порожній, адресу в branchText.\n' +
+    '- city — лише назва населеного пункту без «м.», «с.»; region — область, якщо видно (напр. «Київська»); район додай у notes.\n' +
+    '- phone — як написав клієнт. name — ПІБ отримувача (не нік у месенджері, якщо клієнт написав інше ім\'я).\n' +
+    '- discountUah — знижка в гривнях, якщо магазин її пообіцяв, інакше 0.\n' +
+    '- notes — коротко важливе, чого немає в інших полях (район, прохання, сумніви). Нічого не вигадуй.\n\n' +
+    'Довідник товарів (SKU | назва | тип | ціна):\n' + list;
+}
+async function extractOrderForBot(images, caption){
+  if(!anthropicApiKey) throw new Error('Не вказано API-ключ Anthropic (Налаштування доставки → «Ключ для розпізнавання»)');
+  const content = images.map(im => ({type:'image', source:{type:'base64', media_type: im.mediaType, data: im.data}}));
+  content.push({type:'text', text: (images.length > 1 ? 'Скріни однієї переписки з одним клієнтом. ' : '') + 'Витягни дані замовлення.' + (caption ? '\nПідпис до скріна від нашого працівника: ' + caption : '')});
+  const res = await fetch('https://api.anthropic.com/v1/messages', {method:'POST',
+    headers:{'Content-Type':'application/json', 'x-api-key': anthropicApiKey, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true'},
+    body: JSON.stringify({model:'claude-sonnet-4-6', max_tokens: 2000,
+      system:[{type:'text', text: tgScreenSystemPrompt(), cache_control:{type:'ephemeral'}}],
+      messages:[{role:'user', content}],
+      output_config:{format:{type:'json_schema', schema: TG_SCREEN_SCHEMA}}})});
+  const data = await res.json();
+  if(!res.ok) throw new Error((data && data.error && data.error.message) || ('Помилка розпізнавання ' + res.status));
+  if(data.stop_reason === 'refusal') throw new Error('Claude відмовився розпізнавати цей скрін');
+  if(data.stop_reason === 'max_tokens') throw new Error('Відповідь обрізано — спробуйте ще раз');
+  const txt = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+  return JSON.parse(txt);
+}
+async function handleTelegramOrderScreens(msgs){
+  const replyTo = msgs[0].message_id;
+  try{
+    const images = [];
+    for(const m of msgs) images.push(await tgDownloadPhoto(m.photo[m.photo.length - 1].file_id));
+    const caption = msgs.map(m => m.caption || '').filter(Boolean).join('\n');
+    const ex = await extractOrderForBot(images, caption);
+    if(!ex.isOrder){
+      await tgReply(replyTo, '🤔 Не бачу на скріні даних для відправки (ПІБ, телефон, місто). Якщо це замовлення — створіть його вручну.');
+      scheduleSave(); return;
+    }
+    const phone = tgNormPhone(ex.phone);
+    if(phone){
+      const today = Date.parse(todayStr());
+      const dup = orders.find(o => !isArchived(o) && tgNormPhone(o.phone) === phone && Math.abs(today - Date.parse(o.date)) <= 3 * 86400000);
+      if(dup){
+        await tgReply(replyTo, `⚠️ Замовлення на телефон ${escapeHtml(phone)} уже є: <b>${escapeHtml(dup.customer || '—')}</b> від ${escapeHtml(dup.date)}. Нове не створював — якщо це інше замовлення, створіть вручну.`);
+        scheduleSave(); return;
+      }
+    }
+    const order = newOrderDefaults(0);
+    order.sendToTelegram = false; // замовлення прийшло з групи — вдруге туди не шлемо
+    order.customer = String(ex.name || '').trim();
+    order.phone = phone || cleanPhone(ex.phone);
+    order.region = String(ex.region || '').trim();
+    const problems = [], notes = [];
+    if(ex.source) notes.push(ex.source + ' · скрін із Telegram-групи');
+    if(ex.carrier === 'Укрпошта'){
+      order.deliveryMethod = 'Укрпошта'; order.ukrCity = ex.city || ''; order.ukrIndex = ex.postIndex || '';
+      if(!order.ukrIndex) problems.push('немає індексу Укрпошти');
+    } else if(ex.carrier === 'Самовивіз'){
+      order.deliveryMethod = 'Самовивіз'; order.address = ex.city || ex.branchText || '';
+    } else {
+      order.deliveryMethod = 'Нова Пошта'; order.city = ex.city || '';
+      order.warehouseDesc = ex.branchNumber ? ((ex.branchType === 'поштомат' ? 'Поштомат №' : 'Відділення №') + ex.branchNumber) : (ex.branchText || '');
+    }
+    const unmatched = [];
+    (ex.items || []).forEach(it => {
+      const qty = Number(it.qty) > 0 ? Math.round(Number(it.qty)) : 1;
+      const sku = String(it.sku || '').trim();
+      const kit = (sku && kits.find(k => !k.archived && String(k.sku||'').trim() === sku)) || null;
+      if(kit) addKitToOrderItems(order, kit, qty);
+      else unmatched.push((it.text || sku || '?') + (qty > 1 ? ' ×' + qty : ''));
+    });
+    if(unmatched.length){ notes.push('⚠️ Не знайшов у довіднику, додайте вручну: ' + unmatched.join('; ')); problems.push('не всі товари розпізнано'); }
+    if(!order.items.length) problems.push('немає товарів');
+    if(Number(ex.discountUah) > 0){ order.discountType = 'amount'; order.discountValue = Number(ex.discountUah); }
+    if(ex.specialRequest) notes.push('⚠️ Особливе побажання: ' + ex.specialRequest);
+    if(ex.payment === 'cod'){ order.codAmount = calcOrder(order).total; }
+    else if(ex.payment === 'prepay'){ notes.push('💳 Передоплата на карту — перевірте надходження'); }
+    else { notes.push('💳 Спосіб оплати не вказано — уточніть'); problems.push('оплата не вказана'); }
+    if(ex.notes) notes.push(ex.notes);
+    order.notes = notes.join('\n');
+    if(!order.customer) problems.push('немає ПІБ');
+    if(!phone) problems.push(order.phone ? 'дивний телефон' : 'немає телефону');
+    if(order.deliveryMethod === 'Нова Пошта'){
+      if(!npApiKey) problems.push('НП: не вказано API-ключ');
+      else {
+        const r = await npAutoResolveFields(order);
+        // номера немає, але місто знайдено: шукаємо відділення за адресою з переписки, або беремо єдине в селі
+        if(!r.ok && order.cityRef && !order.warehouseRef && !ex.branchNumber){
+          const list = await npFetchAllWarehouses(order.cityRef);
+          const branches = list.filter(x => !/поштомат/i.test(x.Description || ''));
+          let pick = null, how = '';
+          const addr = String(ex.branchText || '').toLowerCase().replace(/вулиця|вул\.?|проспект|просп\.?|провулок|пров\.?|площа|пл\.?/g, ' ');
+          const words = addr.match(/[a-zа-яіїєґ'ʼ’]{4,}/gi) || [], num = (addr.match(/\d+/) || [])[0];
+          if(words.length){
+            const c = list.filter(x => { const d = String(x.Description || '').toLowerCase();
+              return words.every(w => d.includes(w.slice(0, Math.max(4, Math.min(6, w.length - 1))))) && (!num || new RegExp('(^|\\D)' + num + '(\\D|$)').test(d)); });
+            if(c.length === 1){ pick = c[0]; how = 'за адресою з переписки'; }
+          }
+          if(!pick && branches.length === 1){ pick = branches[0]; how = 'єдине в населеному пункті'; }
+          if(pick){ order.warehouseRef = pick.Ref; order.warehouseDesc = pick.Description; order.notes += '\nℹ️ Відділення НП підібрано ' + how + ' — перевірте'; }
+          else problems.push('номер відділення НП не вказано');
+        } else if(!r.ok && r.why) problems.push(r.why.replace(/^[^:]*:\s*/, ''));
+      }
+    }
+    order.id = allocOrderId();
+    orders.push(order);
+    try{ actAdd('Telegram', order.id, order.customer || '', 'Створено зі скріна в Telegram-групі'); }catch(e){}
+    renderOrders(); renderOrdersSummary(); scheduleSave();
+    const c = calcOrder(order);
+    const itemsTxt = order.items.map(i => { const k = kits.find(x => x.id === i.kitId); return escapeHtml((k ? k.name : '?') + (i.qty > 1 ? ' ×' + i.qty : '')); }).join(', ') || '—';
+    const where = order.deliveryMethod === 'Нова Пошта' ? (String(order.city || '—').split(',')[0] + ', ' + (order.warehouseDesc || 'відділення ?'))
+      : order.deliveryMethod === 'Укрпошта' ? ('Укрпошта, ' + (order.ukrCity || '—') + ' ' + (order.ukrIndex || '')) : (order.deliveryMethod + ' ' + (order.address || ''));
+    await tgReply(replyTo, (problems.length ? '⚠️' : '✅') + ` <b>Створено замовлення</b>\n${escapeHtml(order.customer || '—')}, ${escapeHtml(order.phone || '—')}\n${escapeHtml(where)}\n${itemsTxt} — <b>${c.total} грн</b>\n` +
+      (ex.payment === 'cod' ? 'Оплата при отриманні' : ex.payment === 'prepay' ? 'Передоплата на карту' : 'Оплата: ?') +
+      (problems.length ? '\n\n<b>Перевірте:</b> ' + escapeHtml(problems.join('; ')) : ''));
+  }catch(err){
+    await tgReply(replyTo, '⚠️ Не вдалося обробити скрін: ' + escapeHtml(err.message) + '. Створіть замовлення вручну.');
+    try{ scheduleSave(); }catch(e){}
   }
 }
 
