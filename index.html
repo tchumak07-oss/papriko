@@ -500,7 +500,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.227 · 22.12.2026 15:31</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.228 · 22.12.2026 15:36</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3028,7 +3028,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86227; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86228; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8748,9 +8748,9 @@ async function tgReply(replyTo, html){
   }catch(e){ console.warn('tgReply', e.message); }
 }
 const TG_SCREEN_SCHEMA = {type:'object', additionalProperties:false,
-  required:['isOrder','name','phone','region','city','carrier','branchType','branchNumber','branchText','postIndex','payment','items','specialRequest','source','discountUah','notes'],
+  required:['isOrder','name','phone','region','district','city','carrier','branchType','branchNumber','branchText','postIndex','payment','items','specialRequest','source','discountUah','notes'],
   properties:{
-    isOrder:{type:'boolean'}, name:{type:'string'}, phone:{type:'string'}, region:{type:'string'}, city:{type:'string'},
+    isOrder:{type:'boolean'}, name:{type:'string'}, phone:{type:'string'}, region:{type:'string'}, district:{type:'string'}, city:{type:'string'},
     carrier:{type:'string', enum:['Нова Пошта','Укрпошта','Самовивіз','']}, branchType:{type:'string', enum:['відділення','поштомат','']},
     branchNumber:{type:'string'}, branchText:{type:'string'}, postIndex:{type:'string'},
     payment:{type:'string', enum:['cod','prepay','unknown']},
@@ -8771,7 +8771,7 @@ function tgScreenSystemPrompt(){
     '- payment: cod — оплата при отриманні / накладений платіж; prepay — на карту / на рахунок / ФОП; unknown — не сказано.\n' +
     '- carrier: «Нова Пошта», якщо сказано НП/відділення/поштомат або не сказано нічого; «Укрпошта» — якщо Укрпошта або є 5-значний індекс.\n' +
     '- branchType і branchNumber — номер відділення чи поштомата (лише цифри); якщо клієнт дав лише адресу відділення — branchNumber порожній, адресу в branchText.\n' +
-    '- city — лише назва населеного пункту без «м.», «с.»; region — область, якщо видно (напр. «Київська»); район додай у notes.\n' +
+    '- city — лише назва населеного пункту без «м.», «с.»; region — область, якщо видно (напр. «Київська»); district — район, якщо видно (напр. «Броварський»).\n' +
     '- phone — як написав клієнт. name — ПІБ отримувача (не нік у месенджері, якщо клієнт написав інше ім\'я).\n' +
     '- discountUah — знижка в гривнях, якщо магазин її пообіцяв, інакше 0.\n' +
     '- notes — коротко важливе, чого немає в інших полях (район, прохання, сумніви). Нічого не вигадуй.\n\n' +
@@ -8810,6 +8810,7 @@ function tgTtnBlocker(o){
   if(!o.cityRef || !o.warehouseRef) return 'не вибрано місто чи відділення';
   if(!(Number(o.weight) > 0)) return 'невідома вага';
   if(typeof blacklistFind === 'function' && blacklistFind(o.phone)) return 'клієнт у чорному списку';
+  if(cleanRecipientName(o.customer).split(' ').filter(w => w.replace(/[^A-Za-zА-Яа-яІіЇїЄєҐґ]/g,'').length >= 2).length < 2) return 'НП вимагає прізвище та повне ім\'я — допишіть ім\'я в замовленні';
   return '';
 }
 async function handleTelegramOrderScreens(msgs){
@@ -8866,9 +8867,10 @@ async function handleTelegramOrderScreens(msgs){
     // побажання з переписки (якщо Claude не просто переказав підпис, який уже стоїть дослівно вище)
     const tgNormTxt = s => String(s || '').toLowerCase().replace(/[^a-zа-яіїєґ0-9]/gi, '');
     if(ex.specialRequest && !(caption && tgNormTxt(caption).includes(tgNormTxt(ex.specialRequest).slice(0, 25)))) notes.push('⚠️ Особливе побажання: ' + ex.specialRequest);
-    if(ex.payment === 'cod'){ order.codAmount = calcOrder(order).total; }
-    else if(ex.payment === 'prepay'){ notes.push('💳 Передоплата на карту — перевірте надходження'); }
-    else { notes.push('💳 Спосіб оплати не вказано — уточніть'); problems.push('оплата не вказана'); }
+    // правило Тараса: поки не відмічено «оплачено» — контроль оплати на всю суму замовлення (завжди)
+    order.codAmount = calcOrder(order).total;
+    if(ex.payment === 'prepay') notes.push('💳 Передоплата на карту — перевірте надходження. Поки не оплачено, стоїть контроль оплати на всю суму');
+    else if(ex.payment !== 'cod') notes.push('💳 Спосіб оплати на скріні не вказано — поставлено «при отриманні»');
     if(ex.notes) notes.push(ex.notes);
     order.notes = notes.join('\n');
     if(!order.customer) problems.push('немає ПІБ');
@@ -8876,7 +8878,17 @@ async function handleTelegramOrderScreens(msgs){
     if(order.deliveryMethod === 'Нова Пошта'){
       if(!npApiKey) problems.push('НП: не вказано API-ключ');
       else {
-        const r = await npAutoResolveFields(order);
+        let r = await npAutoResolveFields(order);
+        // однакова назва в одній області (напр. двоє Княжичів у Київській) — розрізняємо за районом
+        if(!r.ok && !order.cityRef && ex.district){
+          const dist = String(ex.district).toLowerCase().replace(/\s*(р-н|район).*$/, '').trim().slice(0, 5);
+          const cityName = String(order.city || '').toLowerCase().trim();
+          const data = await npApiCall('Address', 'searchSettlements', {CityName: cityName, Limit: 50, Page: 1});
+          const reg = String(order.region || '').toLowerCase().slice(0, 5);
+          const c = ((data && data[0] && data[0].Addresses) || []).filter(a => String(a.MainDescription || '').toLowerCase() === cityName && Number(a.Warehouses) > 0
+            && (!reg || String(a.Area || '').toLowerCase().startsWith(reg)) && dist.length >= 4 && String(a.Present || '').toLowerCase().includes(dist));
+          if(c.length === 1){ order.city = c[0].Present || c[0].MainDescription; order.cityRef = c[0].DeliveryCity || c[0].Ref; order.settlementRef = c[0].Ref || ''; r = await npAutoResolveFields(order); }
+        }
         // номера немає, але місто знайдено: шукаємо відділення за адресою з переписки, або беремо єдине в селі
         if(!r.ok && order.cityRef && !order.warehouseRef && !ex.branchNumber){
           const list = await npFetchAllWarehouses(order.cityRef);
@@ -8904,7 +8916,7 @@ async function handleTelegramOrderScreens(msgs){
     // ТТН одразу — лише коли все чисто: НП, відділення знайдено, оплата при отриманні, нема зауважень
     let ttnLine = '';
     if(order.deliveryMethod === 'Нова Пошта'){
-      const why = problems.length ? 'спершу перевірте замовлення' : ex.payment !== 'cod' ? 'чекаємо передоплату' : tgTtnBlocker(orderById(order.id) || order);
+      const why = problems.length ? 'спершу перевірте замовлення' : ex.payment === 'prepay' ? 'чекаємо передоплату' : tgTtnBlocker(orderById(order.id) || order);
       if(why) ttnLine = '\nТТН не створював: ' + why;
       else {
         await createNpWaybill(order.id);
@@ -8919,7 +8931,7 @@ async function handleTelegramOrderScreens(msgs){
     const where = order.deliveryMethod === 'Нова Пошта' ? (String(order.city || '—').split(',')[0] + ', ' + (order.warehouseDesc || 'відділення ?'))
       : order.deliveryMethod === 'Укрпошта' ? ('Укрпошта, ' + (order.ukrCity || '—') + ' ' + (order.ukrIndex || '')) : (order.deliveryMethod + ' ' + (order.address || ''));
     await tgReply(replyTo, (problems.length ? '⚠️' : '✅') + ` <b>Створено замовлення</b>\n${escapeHtml(order.customer || '—')}, ${escapeHtml(order.phone || '—')}\n${escapeHtml(where)}\n${itemsTxt} — <b>${c.total} грн</b>\n` +
-      (ex.payment === 'cod' ? 'Оплата при отриманні' : ex.payment === 'prepay' ? 'Передоплата на карту' : 'Оплата: ?') +
+      (ex.payment === 'prepay' ? 'Передоплата на карту (поки контроль оплати ' + c.total + ' грн)' : 'Оплата при отриманні' + (ex.payment === 'cod' ? '' : ' (на скріні не вказано)')) +
       ttnLine + (problems.length ? '\n\n<b>Перевірте:</b> ' + escapeHtml(problems.join('; ')) : ''));
   }catch(err){
     await tgReply(replyTo, '⚠️ Не вдалося обробити скрін: ' + escapeHtml(err.message) + '. Створіть замовлення вручну.');
