@@ -500,7 +500,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.230 · 23.12.2026 10:01</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.231 · 23.12.2026 12:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -2319,7 +2319,15 @@
   </div>
   <div id="rb-usage" style="display:none;">
     <div class="catalog-panel" style="margin-bottom:2rem;"><div style="padding:14px 16px;">
-      <div class="wh-row-head" style="grid-template-columns:1fr 100px 90px;"><div>Товар</div><div style="text-align:right;">Списано</div><div style="text-align:right;">Одиниця</div></div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <label for="usage-mode" style="margin:0;">Рахувати</label>
+        <select id="usage-mode" onchange="renderReports()">
+          <option value="orders">за відправленими замовленнями</option>
+          <option value="stock">за списаннями зі складу</option>
+        </select>
+      </div>
+      <p class="hint" id="usage-hint" style="margin:0 0 10px;"></p>
+      <div class="wh-row-head" style="grid-template-columns:1fr 100px 70px 110px;"><div>Інгредієнт / упаковка</div><div style="text-align:right;" id="usage-col-amt">Витрачено</div><div style="text-align:right;">Од.</div><div style="text-align:right;">Собівартість</div></div>
       <div id="reportIngredientUsage"></div>
     </div></div>
   </div>
@@ -3028,7 +3036,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86230; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86231; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -15471,6 +15479,7 @@ let lastTopClientsRows = [];
 let lastSalesReportRows = [];
 let lastShipmentsReportRows = [];
 let lastUsageReportRows = [];
+let lastUsageReportMode = 'orders';
 let lastExpensesReportRows = [];
 let lastUndeliveredReportRows = [];
 let lastReturnedReportRows = [];
@@ -15883,8 +15892,9 @@ function exportIngredientUsageReportExcel(){
   exportStyledExcel({
     downloadName: `vytrata_ingredientiv_${reportPeriodLabel()}.xlsx`,
     sheetName: 'Витрата інгредієнтів',
-    headers: [{header:'Товар', width:26}, {header:'Списано', width:14}, {header:'Одиниця', width:10}],
-    rows: lastUsageReportRows.map(r => [r.c.name, fmt2(r.amt), r.c.unit])
+    headers: [{header:'Інгредієнт / упаковка', width:32}, {header: lastUsageReportMode === 'stock' ? 'Списано' : 'Витрачено (за замовленнями)', width:16}, {header:'Одиниця', width:10}, {header:'Собівартість, грн', width:16}],
+    rows: lastUsageReportRows.map(r => [r.c.name, fmt2(r.amt), r.c.unit || '', fmt1(r.cost)]),
+    footer: ['Разом', '', '', fmt1(lastUsageReportRows.reduce((s, r) => s + r.cost, 0))]
   });
 }
 
@@ -17032,27 +17042,57 @@ function renderReports(){
     }
   }
 
-  // ---- звіт по витраті інгредієнтів (списання сировини/упаковки за період) ----
+  // ---- звіт по витраті інгредієнтів за період (v0.86.231) ----
+  // «за замовленнями»: відправлені/доставлені замовлення періоду (без скасованих і повернених), кожен набір розкладається
+  // на інгредієнти й упаковку (flattenKitComponents, як у «Прогнозі закупівлі»); «за списаннями» — рухи складу, як раніше.
   const usageEl = document.getElementById('reportIngredientUsage');
+  const usageMode = (document.getElementById('usage-mode') || {}).value || 'orders';
   const usageTotals = {};
-  stockMovements.forEach(m => {
-    if(m.itemType !== 'catalog') return;
-    if(m.qty >= 0) return; // цікавить лише списання
-    if(!inReportRange(m.date)) return;
-    usageTotals[m.itemId] = (usageTotals[m.itemId]||0) + Math.abs(m.qty);
-  });
+  let usageOrders = 0; const usageNoComp = new Set();
+  if(usageMode === 'stock'){
+    stockMovements.forEach(m => {
+      if(m.itemType !== 'catalog') return;
+      if(m.qty >= 0) return; // цікавить лише списання
+      if(!inReportRange(m.date)) return;
+      usageTotals[m.itemId] = (usageTotals[m.itemId]||0) + Math.abs(m.qty);
+    });
+  } else {
+    orders.filter(o => (o.shipped || o.delivered) && isLiveOrder(o) && inReportRange(o.date)).forEach(o => {
+      usageOrders++;
+      (o.items || []).forEach(it => {
+        const k = kitById(it.kitId);
+        if(k && !(k.components || []).length){ usageNoComp.add(k.name || ('#' + k.id)); return; }
+        Object.entries(flattenKitComponents(it.kitId, it.qty || 0)).forEach(([cid, amt]) => { usageTotals[cid] = (usageTotals[cid] || 0) + amt; });
+      });
+    });
+  }
   const usageRows = Object.entries(usageTotals)
-    .map(([cid, amt]) => ({c: catalogItem(parseInt(cid,10)), amt}))
-    .filter(r => r.c)
-    .sort((a,b) => b.amt - a.amt);
+    .map(([cid, amt]) => { const c = catalogItem(parseInt(cid,10)); return {c, amt, cost: c ? (Number(c.cost) || 0) * amt : 0}; })
+    .filter(r => r.c && r.amt > 0)
+    .sort((a,b) => (a.c.category === b.c.category ? 0 : a.c.category === 'Спеція' ? -1 : b.c.category === 'Спеція' ? 1 : 0) || b.amt - a.amt);
   lastUsageReportRows = usageRows; // для експорту в Excel
-  usageEl.innerHTML = usageRows.length === 0 ? '<div class="comp-empty">Списань сировини за цей період немає.</div>' : usageRows.map(r => `
-    <div class="wh-row" style="grid-template-columns:1fr 100px 90px;">
+  lastUsageReportMode = usageMode;
+  const usageCol = document.getElementById('usage-col-amt'); if(usageCol) usageCol.textContent = usageMode === 'stock' ? 'Списано' : 'Витрачено';
+  const usageHint = document.getElementById('usage-hint');
+  if(usageHint) usageHint.textContent = usageMode === 'stock'
+    ? 'Лише те, що списали зі складу (кнопка «Списати інгредієнти з відправлених» чи вручну).'
+    : `Відправлені й доставлені замовлення за період: ${usageOrders}. Набори розкладено на інгредієнти й упаковку за їхнім складом.`
+      + (usageNoComp.size ? ` Без складу (не враховано): ${[...usageNoComp].slice(0, 8).join(', ')}${usageNoComp.size > 8 ? ' та ще ' + (usageNoComp.size - 8) : ''}.` : '');
+  const usageCostTotal = usageRows.reduce((s, r) => s + r.cost, 0);
+  usageEl.innerHTML = usageRows.length === 0
+    ? `<div class="comp-empty">${usageMode === 'stock' ? 'Списань сировини за цей період немає.' : 'За цей період немає відправлених замовлень із розписаним складом.'}</div>`
+    : usageRows.map(r => `
+    <div class="wh-row" style="grid-template-columns:1fr 100px 70px 110px;">
       <div>${escapeAttr(r.c.name)}</div>
       <div class="cv" style="text-align:right;font-family:'JetBrains Mono',monospace;color:var(--danger);">${fmt2(r.amt)}</div>
-      <div style="text-align:right;color:var(--text-faint);">${r.c.unit}</div>
+      <div style="text-align:right;color:var(--text-faint);">${escapeAttr(r.c.unit || '')}</div>
+      <div class="cv" style="text-align:right;font-family:'JetBrains Mono',monospace;">${fmt(r.cost)} грн</div>
     </div>
-  `).join('');
+  `).join('') + `
+    <div class="wh-row" style="grid-template-columns:1fr 100px 70px 110px;border-top:1px solid var(--border);font-weight:600;">
+      <div>Разом</div><div></div><div></div>
+      <div style="text-align:right;font-family:'JetBrains Mono',monospace;">${fmt(usageCostTotal)} грн</div>
+    </div>`;
 
   // ---- звіт по витратах (детальний журнал операцій з каси) ----
   const expEl = document.getElementById('reportExpensesTable');
