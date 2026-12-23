@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.234 · 23.12.2026 14:23</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.235 · 24.12.2026 00:56</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3052,7 +3052,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86234; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86235; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8929,8 +8929,12 @@ async function tgCreateOrderFromEx(ex, opt){
     const tgNormTxt = s => String(s || '').toLowerCase().replace(/[^a-zа-яіїєґ0-9]/gi, '');
     if(ex.specialRequest && !(caption && tgNormTxt(caption).includes(tgNormTxt(ex.specialRequest).slice(0, 25)))) notes.push('⚠️ Особливе побажання: ' + ex.specialRequest);
     // правило Тараса: поки не відмічено «оплачено» — контроль оплати на всю суму замовлення (завжди)
-    order.codAmount = calcOrder(order).total;
-    if(ex.payment === 'prepay') notes.push('💳 Передоплата на карту — перевірте надходження. Поки не оплачено, стоїть контроль оплати на всю суму');
+    // v0.86.235: «оплачено» в підписі до скріна — замовлення вже оплачене: без контролю оплати, ТТН можна одразу
+    const capPaid = /(^|[^а-яіїєґ])(оплачено|оплачений|оплачене|оплатили|оплатила|оплатив|сплачено)/i.test(caption) && !/(не|не\s+)оплач|не\s*сплач/i.test(caption);
+    if(capPaid){ ex.payment = 'paid'; order.paid = true; order.paidVia = 'prepaid'; order.codAmount = ''; order.codReceivedAmount = calcOrder(order).total; order.codPaymentDate = todayStr(); }
+    else order.codAmount = calcOrder(order).total;
+    if(capPaid) notes.push('💳 Оплачено (так написано в підписі до скріна) — контроль оплати не ставив');
+    else if(ex.payment === 'prepay') notes.push('💳 Передоплата на карту — перевірте надходження. Поки не оплачено, стоїть контроль оплати на всю суму');
     else if(ex.payment !== 'cod') notes.push('💳 Спосіб оплати на скріні не вказано — поставлено «при отриманні»');
     if(ex.notes) notes.push(ex.notes);
     order.notes = notes.join('\n');
@@ -8995,7 +8999,7 @@ async function tgCreateOrderFromEx(ex, opt){
       : order.deliveryMethod === 'Укрпошта' ? ('Укрпошта, ' + (order.ukrCity || '—') + ' ' + (order.ukrIndex || '')) : (order.deliveryMethod + ' ' + (order.address || ''));
     const ttnWarn = /не вдалося|не створював/.test(ttnLine) && !/передоплат/.test(ttnLine) && opt.allowTtn !== false;
     await tgReply(replyTo, (problems.length || ttnWarn ? '⚠️' : '✅') + ' ' + (opt.title || '<b>Створено замовлення</b>') + `\n${escapeHtml(order.customer || '—')}, ${escapeHtml(order.phone || '—')}\n${escapeHtml(where)}\n${itemsTxt} — <b>${c.total} грн</b>\n` +
-      (ex.payment === 'prepay' ? 'Передоплата на карту (поки контроль оплати ' + c.total + ' грн)' : 'Оплата при отриманні' + (ex.payment === 'cod' ? '' : ' (на скріні не вказано)')) +
+      (ex.payment === 'paid' ? '💳 <b>Оплачено</b> — без контролю оплати' : ex.payment === 'prepay' ? 'Передоплата на карту (поки контроль оплати ' + c.total + ' грн)' : 'Оплата при отриманні' + (ex.payment === 'cod' ? '' : ' (на скріні не вказано)')) +
       ttnLine + (problems.length ? '\n\n<b>Перевірте:</b> ' + escapeHtml(problems.join('; ')) : ''));
   }
 }
