@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.232 · 23.12.2026 12:09</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.233 · 23.12.2026 12:23</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3052,7 +3052,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86232; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86233; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -15495,6 +15495,22 @@ let lastTopClientsRows = [];
 let lastSalesReportRows = [];
 let lastShipmentsReportRows = [];
 let lastUsageReportRows = [];
+// v0.86.233: групи у звіті витрати — справжні інгредієнти, тара, готові вироби, послуги
+const USAGE_GROUPS = [
+  {id:'ing',   title:'🌶️ Інгредієнти (спеції, сіль, цукор…)'},
+  {id:'pack',  title:'📦 Упаковка й тара (пакети, банки, млинки, коробки, наліпки)'},
+  {id:'ready', title:'🍯 Готові вироби (мед, чай, свічки, блокноти…)'},
+  {id:'svc',   title:'🧾 Послуги й інші витрати (логістика, реклама…)'},
+  {id:'other', title:'Інше'}
+];
+function usageGroupOf(c){
+  const nm = String(c.name || '').toLowerCase();
+  if(/логіст|таргет|реклам|затрат|витрат|послуг|доставк/.test(nm)) return 'svc';
+  if(/(^|[^а-яіїєґ'])(чай|мед)([^а-яіїєґ']|$)|^чай|горіхи в меді|свічк|блокнот|щоденник|ароматна картопля|сувенір/.test(nm)) return 'ready';
+  if(c.category === 'Спеція') return 'ing';
+  if(c.category === 'Упаковка' || /пакет|банк|коробк|млин|наліпк|наклейк|листівк|фільтр|етикет|стрічк/.test(nm)) return 'pack';
+  return 'other';
+}
 let lastUsageReportMode = 'orders';
 let lastExpensesReportRows = [];
 let lastUndeliveredReportRows = [];
@@ -15971,7 +15987,7 @@ function exportIngredientUsageReportExcel(){
     downloadName: `vytrata_ingredientiv_${reportPeriodLabel()}.xlsx`,
     sheetName: 'Витрата інгредієнтів',
     headers: [{header:'Інгредієнт / упаковка', width:32}, {header: lastUsageReportMode === 'stock' ? 'Списано' : 'Витрачено (за замовленнями)', width:16}, {header:'Одиниця', width:10}, {header:'Собівартість, грн', width:16}],
-    rows: lastUsageReportRows.map(r => [r.c.name, fmt2(r.amt), r.c.unit || '', fmt1(r.cost)]),
+    rows: USAGE_GROUPS.flatMap(g => { const rs = lastUsageReportRows.filter(r => r.g === g.id); if(!rs.length) return []; return [[g.title.replace(/^\S+\s/, '').toUpperCase(), '', '', fmt1(rs.reduce((s, r) => s + r.cost, 0))]].concat(rs.map(r => ['   ' + r.c.name, fmt2(r.amt), r.c.unit || '', fmt1(r.cost)])); }),
     footer: ['Разом', '', '', fmt1(lastUsageReportRows.reduce((s, r) => s + r.cost, 0))]
   });
 }
@@ -17147,7 +17163,8 @@ function renderReports(){
   const usageRows = Object.entries(usageTotals)
     .map(([cid, amt]) => { const c = catalogItem(parseInt(cid,10)); return {c, amt, cost: c ? (Number(c.cost) || 0) * amt : 0}; })
     .filter(r => r.c && r.amt > 0)
-    .sort((a,b) => (a.c.category === b.c.category ? 0 : a.c.category === 'Спеція' ? -1 : b.c.category === 'Спеція' ? 1 : 0) || b.amt - a.amt);
+    .map(r => Object.assign(r, {g: usageGroupOf(r.c)}))
+    .sort((a,b) => USAGE_GROUPS.findIndex(x => x.id === a.g) - USAGE_GROUPS.findIndex(x => x.id === b.g) || b.cost - a.cost || b.amt - a.amt);
   lastUsageReportRows = usageRows; // для експорту в Excel
   lastUsageReportMode = usageMode;
   const usageCol = document.getElementById('usage-col-amt'); if(usageCol) usageCol.textContent = usageMode === 'stock' ? 'Списано' : 'Витрачено';
@@ -17159,15 +17176,20 @@ function renderReports(){
   const usageCostTotal = usageRows.reduce((s, r) => s + r.cost, 0);
   usageEl.innerHTML = usageRows.length === 0
     ? `<div class="comp-empty">${usageMode === 'stock' ? 'Списань сировини за цей період немає.' : 'За цей період немає відправлених замовлень із розписаним складом.'}</div>`
-    : usageRows.map(r => `
+    : USAGE_GROUPS.map(g => {
+      const rs = usageRows.filter(r => r.g === g.id); if(!rs.length) return '';
+      const sub = rs.reduce((s, r) => s + r.cost, 0);
+      return `<div class="wh-row" style="grid-template-columns:1fr 110px;margin-top:10px;background:var(--surface-2, rgba(255,255,255,0.04));font-weight:600;">
+        <div>${g.title}</div><div style="text-align:right;font-family:'JetBrains Mono',monospace;">${fmt(sub)} грн</div></div>`
+      + rs.map(r => `
     <div class="wh-row" style="grid-template-columns:1fr 100px 70px 110px;">
-      <div>${escapeAttr(r.c.name)}</div>
+      <div style="padding-left:10px;">${escapeAttr(r.c.name)}</div>
       <div class="cv" style="text-align:right;font-family:'JetBrains Mono',monospace;color:var(--danger);">${fmt2(r.amt)}</div>
       <div style="text-align:right;color:var(--text-faint);">${escapeAttr(r.c.unit || '')}</div>
       <div class="cv" style="text-align:right;font-family:'JetBrains Mono',monospace;">${fmt(r.cost)} грн</div>
-    </div>
-  `).join('') + `
-    <div class="wh-row" style="grid-template-columns:1fr 100px 70px 110px;border-top:1px solid var(--border);font-weight:600;">
+    </div>`).join('');
+    }).join('') + `
+    <div class="wh-row" style="grid-template-columns:1fr 100px 70px 110px;border-top:1px solid var(--border);font-weight:600;margin-top:6px;">
       <div>Разом</div><div></div><div></div>
       <div style="text-align:right;font-family:'JetBrains Mono',monospace;">${fmt(usageCostTotal)} грн</div>
     </div>`;
