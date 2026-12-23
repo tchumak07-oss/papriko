@@ -110,6 +110,22 @@
   .section-title{font-family:'Fraunces',serif;font-size:17px;font-weight:600;margin:2.5rem 0 1rem;display:flex;align-items:baseline;justify-content:space-between;gap:.6rem;flex-wrap:wrap;}
   .section-title .n{color:var(--text-faint);font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:400;}
   .section-title .btns{display:flex;gap:8px;flex-wrap:wrap;}
+  /* «Звіти»: групи й рядки-картки, що розкриваються (v0.86.232) */
+  .rep-group{margin:26px 0 0;}
+  .rep-group__h{font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-faint);margin:0 0 8px 4px;}
+  .rep-card{border:1px solid var(--border);border-radius:12px;background:var(--surface);margin:0 0 8px;overflow:hidden;}
+  .rep-card > .section-title{margin:0;padding:10px 14px;min-height:48px;align-items:center;cursor:pointer;font-size:15.5px;flex-wrap:wrap;}
+  .rep-card > .section-title > span:first-of-type{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;}
+  .rep-chev{flex:none;width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-muted);border:1px solid var(--border-soft);font-size:12px;line-height:1;transition:transform .2s ease;}
+  .rep-card.open .rep-chev{transform:rotate(90deg);color:var(--saffron);border-color:var(--saffron);}
+  .rep-card:not(.open) > .section-title .btns{display:none;}
+  .rep-card:not(.open) > .rep-card__body{display:none;}
+  .rep-card.open > .section-title{border-bottom:1px solid var(--border-soft);}
+  .rep-card__body{padding:14px 14px 4px;}
+  .rep-card__body .catalog-panel{margin-bottom:12px !important;border-color:var(--border-soft);}
+  .rep-card__body > div > .hint:first-child, .rep-card__body .hint[style*="margin:-8px"]{margin-top:0 !important;}
+  @media (hover:hover) and (pointer:fine){ .rep-card > .section-title:hover{background:rgba(227,165,55,.05);} .rep-card > .section-title:hover .rep-chev{color:var(--saffron);} }
+  @media (prefers-reduced-motion: reduce){ .rep-chev{transition:none;} }
   .subTabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding-bottom:10px;border-bottom:1px solid var(--border-soft);}
   .subTabs button{background:var(--surface);border:1px solid var(--border);color:var(--text-muted);font-family:'Inter',sans-serif;font-size:13px;font-weight:500;padding:7px 14px;border-radius:999px;cursor:pointer;}
   .subTabs button:hover{color:var(--text);}
@@ -500,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.231 · 23.12.2026 12:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.232 · 23.12.2026 12:09</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3036,7 +3052,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86231; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86232; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -15593,7 +15609,69 @@ function toggleReportBlock(id){
   if(!body) return;
   const isHidden = body.style.display === 'none';
   body.style.display = isHidden ? '' : 'none';
+  const card = body.closest('.rep-card');
+  if(card){ card.classList.toggle('open', isHidden); repSaveOpen(); return; }
   if(titleEl) titleEl.textContent = titleEl.textContent.replace(/^./, isHidden ? '▾' : '▸');
+}
+
+/* ---------- «Звіти»: групи й рядки-картки (v0.86.232) ----------
+   Розмітка звітів лишається як була (заголовок .section-title з #rb-…-title + тіло #rb-…); тут, один раз після завантаження,
+   кожен звіт загортається в картку .rep-card і переноситься у свою групу. Новий звіт без групи потрапляє в «Інше».
+   Які звіти розкриті — пам'ятає браузер (localStorage repOpen); уперше розкрито лише «Гроші за день». */
+const REP_GROUPS = [
+  ['💰 Гроші й продажі', ['rb-daymoney','rb-charts','rb-sales','rb-margin','rb-skumargin','rb-costord','rb-expcat','rb-expenses','rb-weekday']],
+  ['📦 Товари й закупівля', ['rb-topkits','rb-pairs','rb-forecast','rb-usage']],
+  ['👥 Клієнти й реклама', ['rb-sources','rb-topclients','rb-repeat','rb-ads','rb-regions']],
+  ['🚚 Доставка й посилки', ['rb-shipments','rb-undelivered','rb-branchwait','rb-ttnrep','rb-smsday','rb-pickup','rb-returned']]
+];
+let repCardsReady = false;
+function repSaveOpen(){
+  if(!repCardsReady) return;
+  try{ localStorage.setItem('repOpen', JSON.stringify([...document.querySelectorAll('#section-reports .rep-card.open')].map(c => c.dataset.rep))); }catch(e){}
+}
+function initReportCards(){
+  const sec = document.getElementById('section-reports');
+  const anchor = document.getElementById('reportsSummary');
+  if(!sec || !anchor || sec.querySelector('.rep-group')) return;
+  const all = [...sec.querySelectorAll('span[id^="rb-"][id$="-title"]')].map(s => s.id.slice(0, -6));
+  const known = new Set(REP_GROUPS.flatMap(g => g[1]));
+  const groups = REP_GROUPS.concat([['Інше', all.filter(id => !known.has(id))]]);
+  let after = anchor;
+  groups.forEach(([name, ids]) => {
+    const list = ids.filter(id => document.getElementById(id) && document.getElementById(id + '-title'));
+    if(!list.length) return;
+    const g = document.createElement('div'); g.className = 'rep-group';
+    g.innerHTML = '<div class="rep-group__h"></div>'; g.firstChild.textContent = name;
+    after.after(g); after = g;
+    list.forEach(id => {
+      const titleEl = document.getElementById(id + '-title'), body = document.getElementById(id);
+      const head = titleEl.closest('.section-title'); if(!head) return;
+      const card = document.createElement('div'); card.className = 'rep-card'; card.dataset.rep = id;
+      const wrap = document.createElement('div'); wrap.className = 'rep-card__body';
+      // усе між заголовком і тілом звіту (підказки тощо) — теж у картку
+      const between = []; let n = head.nextElementSibling;
+      while(n && n !== body){ between.push(n); n = n.nextElementSibling; }
+      card.appendChild(head); between.forEach(x => wrap.appendChild(x)); wrap.appendChild(body); card.appendChild(wrap);
+      g.appendChild(card);
+      // назва: без стрілки ▸/▾ і без емодзі на початку (групи вже мають значок) + охайна стрілка
+      titleEl.textContent = titleEl.textContent.replace(/^[▸▾]\s*/, '').replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '');
+      const chev = document.createElement('span'); chev.className = 'rep-chev'; chev.setAttribute('aria-hidden', 'true'); chev.textContent = '▶';
+      titleEl.prepend(chev);
+      titleEl.setAttribute('role', 'button'); titleEl.setAttribute('tabindex', '0');
+      titleEl.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); titleEl.click(); } });
+      // увесь рядок розкриває звіт (крім кнопок і полів у ньому)
+      head.addEventListener('click', e => {
+        if(titleEl.contains(e.target) || e.target.closest('.btns, button, select, input, a, label')) return;
+        titleEl.click();
+      });
+      body.style.display = 'none';
+    });
+  });
+  let open = null;
+  try{ open = JSON.parse(localStorage.getItem('repOpen') || 'null'); }catch(e){}
+  if(!Array.isArray(open)) open = ['rb-daymoney'];
+  open.forEach(id => { const s = document.getElementById(id + '-title'); if(s && sec.contains(s)) s.click(); }); // клік = розкрити + намалювати
+  repCardsReady = true;
 }
 
 function exportRegionStatsExcel(){
@@ -18916,6 +18994,9 @@ function toggleNavCompact(){
   let pref = null; try{ pref = localStorage.getItem('navCompact'); }catch(e){}
   applyNavCompact(pref === null ? true : pref === '1');
 })();
+
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { try{ initReportCards(); }catch(e){ console.warn('reports cards', e); } });
+else setTimeout(() => { try{ initReportCards(); }catch(e){ console.warn('reports cards', e); } }, 0);
 
 function showSection(name){
   const navName = (NAV_GROUPS[name] || name);
