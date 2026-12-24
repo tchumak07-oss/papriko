@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.235 · 24.12.2026 00:56</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.236 · 24.12.2026 12:00</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3052,7 +3052,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86235; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86236; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8698,6 +8698,25 @@ function stopTelegramPolling(){
 }
 
 const tgPollInfo = {last:0, err:'', locked:false};
+// v0.86.236: вкладка, що приймає скріни, сама оновлюється на нову версію CRM — коли нею ніхто не користується
+// 5 хв і немає незбереженого. Інакше бот працював би за старими правилами, поки хтось не оновить сторінку.
+let tgLastUserActivity = Date.now(), tgLastVerCheck = 0;
+['pointerdown','keydown','wheel','touchstart'].forEach(ev => window.addEventListener(ev, () => { tgLastUserActivity = Date.now(); }, {passive:true, capture:true}));
+async function tgAutoUpdateIfNewer(){
+  if(Date.now() - tgLastVerCheck < 10 * 60000) return false;
+  tgLastVerCheck = Date.now();
+  if(location.protocol === 'file:') return false;
+  try{
+    const html = await (await fetch(location.pathname + '?vcheck=' + Date.now(), {cache:'no-store'})).text();
+    const m = html.match(/var APP_VER_NUM = (\d+);/); const live = m ? Number(m[1]) : 0;
+    if(!(live > APP_VER_NUM)) return false;
+    if(Date.now() - tgLastUserActivity < 5 * 60000) return false; // людина зараз працює — оновимось пізніше
+    if(typeof fbSaveTimer !== 'undefined' && fbSaveTimer) return false;
+    if(typeof fbSaveInFlight !== 'undefined' && fbSaveInFlight) return false;
+    if(kits.some(k => k.collapsed === false)) return false;
+    location.reload(); return true;
+  }catch(e){ return false; }
+}
 async function pollTelegramUpdates(){
   if(!tgBotToken || !tgChatId) return;
   // вкладка, яку «відсунули» (відкрито ще десь активнішу), не має забирати повідомлення з Telegram —
@@ -8706,6 +8725,7 @@ async function pollTelegramUpdates(){
   if(sessionLocked) return;
   // попереднє опитування ще розпізнає скріни — не беремо ті самі повідомлення вдруге (але не довше 5 хв, щоб не «зависнути» назавжди)
   if(tgPollInfo.busy && Date.now() - tgPollInfo.busy < 300000) return;
+  if(await tgAutoUpdateIfNewer()) return;
   tgPollInfo.busy = Date.now();
   const photoGroups = new Map();
   try{
@@ -8794,7 +8814,7 @@ function tgScreenSystemPrompt(){
     '- «+ приправа ...» до набору — окремий товар; якщо розмір не сказано і магазин назвав ціну — вибери товар із такою ціною; «пакет» — найменша фасовка (тип «Пакет» або «пакет» у назві).\n' +
     '- Заміни в наборі («замість риби — для свинини») — у specialRequest, НЕ окремими товарами.\n' +
     '- payment: cod — оплата при отриманні / накладений платіж; prepay — на карту / на рахунок / ФОП; unknown — не сказано.\n' +
-    '- carrier: «Нова Пошта», якщо сказано НП/відділення/поштомат або не сказано нічого; «Укрпошта» — якщо Укрпошта або є 5-значний індекс.\n' +
+    '- carrier: «Укрпошта» — ЛИШЕ якщо прямо написано слово «Укрпошта» або є 5-значний поштовий індекс. У всіх інших випадках «Нова Пошта»: «1 відділення», «відділення №…», адреса відділення, поштомат чи нічого не сказано — це Нова Пошта.\n' +
     '- branchType і branchNumber — номер відділення чи поштомата (лише цифри); якщо клієнт дав лише адресу відділення — branchNumber порожній, адресу в branchText.\n' +
     '- city — лише назва населеного пункту без «м.», «с.»; region — область, якщо видно (напр. «Київська»); district — район, якщо видно (напр. «Броварський»).\n' +
     '- phone — як написав клієнт. name — ПІБ отримувача (не нік у месенджері, якщо клієнт написав інше ім\'я).\n' +
@@ -8891,6 +8911,10 @@ async function tgCreateOrderFromEx(ex, opt){
     if(ex.source) notes.push(ex.source + ' · ' + (opt.origin || 'скрін із Telegram-групи'));
     if(opt.extraNote) notes.push(opt.extraNote);
     if(caption) notes.push('💬 ' + caption); // підпис до скріна — дослівно в коментар
+    // v0.86.236: Укрпошта — лише якщо є 5-значний індекс або слово «Укрпошта»; інакше це Нова Пошта
+    if(ex.carrier === 'Укрпошта' && !/\d{5}/.test(String(ex.postIndex || '')) && !/укр\s*пошт/i.test([caption, ex.branchText, ex.notes, ex.specialRequest].join(' '))){
+      ex.carrier = 'Нова Пошта'; notes.push('🚚 Укрпошту на скріні не видно (немає ні слова, ні індексу) — поставив Нову Пошту');
+    }
     if(ex.carrier === 'Укрпошта'){
       order.deliveryMethod = 'Укрпошта'; order.ukrCity = ex.city || ''; order.ukrIndex = String(ex.postIndex || '').replace(/\D/g, '');
       if(!order.ukrIndex) problems.push('немає індексу Укрпошти');
