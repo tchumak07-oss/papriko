@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.238 · 24.12.2026 15:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.239 · 24.12.2026 23:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3052,7 +3052,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86238; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86239; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8835,13 +8835,21 @@ async function extractOrderViaServer(msgs, caption){
       output_config:{format:{type:'json_schema', schema: TG_SCREEN_SCHEMA}}})});
   try{
     const d = await new Promise((resolve, reject) => {
-      let unsub = () => {};
-      const timer = setTimeout(() => { unsub(); reject(new Error('сервер розпізнавання не відповів за 3 хв')); }, 180000);
-      unsub = ref.onSnapshot(s => {
-        const v = s.data(); if(!v) return;
-        if(v.tgjobState === 'done'){ clearTimeout(timer); unsub(); resolve(v); }
-        else if(v.tgjobState === 'error'){ clearTimeout(timer); unsub(); reject(new Error(v.error || 'помилка сервера розпізнавання')); }
-      }, err => { clearTimeout(timer); reject(err); });
+      // v0.86.239: крім сигналу від бази ще й самі перевіряємо кожні 10 с — сигнал губиться, коли зникав інтернет
+      let unsub = () => {}, poll = null, fin = false;
+      const stop = () => { fin = true; clearTimeout(timer); clearInterval(poll); try{ unsub(); }catch(e){} };
+      const check = v => {
+        if(fin || !v) return;
+        if(v.tgjobState === 'done'){ stop(); resolve(v); }
+        else if(v.tgjobState === 'error'){ stop(); reject(new Error(v.error || 'помилка сервера розпізнавання')); }
+      };
+      const timer = setTimeout(async () => {
+        if(fin) return;
+        try{ const s = await ref.get({source:'server'}); check(s.data()); }catch(e){}
+        if(!fin){ stop(); reject(new Error('сервер розпізнавання не відповів за 4 хв')); }
+      }, 240000);
+      poll = setInterval(() => { ref.get({source:'server'}).then(s => check(s.data())).catch(() => {}); }, 10000);
+      unsub = ref.onSnapshot(s => check(s.data()), err => {});
     });
     return JSON.parse(d.result);
   } finally {
