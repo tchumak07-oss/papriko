@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.237 · 24.12.2026 12:34</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.238 · 24.12.2026 15:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3052,7 +3052,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86237; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86238; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -12585,6 +12585,13 @@ async function npAutoResolveFields(o){
     const reg = String(o.region||'').toLowerCase().replace(/\s*(обл\.?|область).*$/, '').trim().slice(0, 5);
     if(reg && c.length > 1) c = c.filter(a => String(a.Area||'').toLowerCase().startsWith(reg));
     if(c.length > 1){ const towns = c.filter(a => /^м/.test(String(a.SettlementTypeCode||''))); if(towns.length === 1) c = towns; }
+    // v0.86.238: кілька однойменних — лишаємо той, де є потрібне відділення/поштомат (напр. «Кам'яний Брід, №1»)
+    const wantNum0 = (String(o.warehouseDesc||'').match(/\d+/) || [])[0];
+    if(c.length > 1 && c.length <= 6 && wantNum0){
+      const hits = [];
+      for(const a of c){ try{ const wl = await npFetchAllWarehouses(a.DeliveryCity || a.Ref); if((wl||[]).some(x => String(x.Number) === wantNum0)) hits.push(a); }catch(e){} }
+      if(hits.length === 1) c = hits;
+    }
     if(c.length !== 1) return {ok:false, why: c.length ? `${who}: «${o.city}» є в кількох областях — вкажіть область` : `${who}: місто «${o.city}» не знайдено в НП`};
     const a = c[0];
     o.city = a.Present || a.MainDescription; o.cityRef = a.DeliveryCity || a.Ref; o.settlementRef = a.Ref || '';
