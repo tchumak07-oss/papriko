@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.236 · 24.12.2026 12:00</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.237 · 24.12.2026 12:34</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3052,7 +3052,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86236; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86237; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8868,8 +8868,28 @@ function tgUkrBlocker(o){
   if(!nm.MiddleName || nm.FirstName === 'Клієнт') return 'Укрпошта для післяплати вимагає ПІБ повністю, з по батькові';
   return '';
 }
+// v0.86.237: «заявка» на скрін у базі — щоб дві вкладки (напр. стара й щойно оновлена) не обробили той самий скрін
+// двічі й не зробили дві ТТН. Хто перший записав заявку — той і обробляє; другий мовчки пропускає.
+async function tgClaim(key){
+  if(!fbDb || typeof fbDb.runTransaction !== 'function') return true;
+  const ref = fbDb.collection('spice-app').doc('tgclaim-' + String(key).replace(/[^A-Za-z0-9_-]/g, '_'));
+  try{
+    return await fbDb.runTransaction(async tr => { const s = await tr.get(ref); if(s.exists) return false; tr.set(ref, {at: Date.now()}); return true; });
+  }catch(e){ console.warn('tgClaim', e); return true; } // база недоступна — працюємо як раніше
+}
+let tgClaimCleanAt = 0;
+async function tgClaimCleanup(){
+  if(Date.now() - tgClaimCleanAt < 6 * 3600000 || !fbDb || typeof firebase === 'undefined' || !firebase.firestore || !firebase.firestore.FieldPath) return;
+  tgClaimCleanAt = Date.now();
+  try{
+    const FP = firebase.firestore.FieldPath;
+    const qs = await fbDb.collection('spice-app').where(FP.documentId(), '>=', 'tgclaim-').where(FP.documentId(), '<', 'tgclaim.').get();
+    qs.forEach(d => { const v = d.data() || {}; if(!(v.at > Date.now() - 3 * 86400000)) d.ref.delete().catch(() => {}); });
+  }catch(e){}
+}
 async function handleTelegramOrderScreens(msgs){
   const replyTo = msgs[0].message_id;
+  if(!(await tgClaim('s' + String(tgChatId).replace(/\D/g, '') + '_' + replyTo))) return;
   try{
     const caption = msgs.map(m => m.caption || '').filter(Boolean).join('\n');
     const ex = await extractOrderViaServer(msgs, caption);
@@ -9033,12 +9053,13 @@ async function tgCreateOrderFromEx(ex, opt){
 // ТТН одразу не робимо: замовлення від бота перевіряє людина.
 async function pollAgentQueue(){
   if(!fbDb || typeof firebase === 'undefined') return;
+  tgClaimCleanup();
   const ref = fbDb.collection('spice-app').doc('agentQueue');
   const snap = await ref.get();
   const q = (snap.exists && snap.data() && snap.data().orders) || {};
   for(const key of Object.keys(q).sort()){
     const item = q[key] || {};
-    if(!orders.some(o => o.agentKey === key)){
+    if(!orders.some(o => o.agentKey === key) && (await tgClaim('a' + key))){
       let ex = null; try{ ex = JSON.parse(item.ex || ''); }catch(e){}
       if(ex){
         try{
