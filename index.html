@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.239 · 24.12.2026 23:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.240 · 26.12.2026 00:45</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3052,7 +3052,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86239; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86240; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -11795,12 +11795,30 @@ function linkExistingUkrTtn(orderId){
   scheduleSave();
 }
 
+// v0.86.240: з деяких мереж api.novaposhta.ua відповідає через раз — довідкові запити повторюємо до 3 разів.
+// Створення/зміну/видалення накладних НЕ повторюємо, щоб не задвоїти ТТН.
 async function npApiCall(modelName, calledMethod, methodProperties){
-  const res = await fetch('https://api.novaposhta.ua/v2.0/json/', {
-    method: 'POST',
-    headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ apiKey: npApiKey, modelName, calledMethod, methodProperties })
-  });
+  const write = /^(save|update|delete)$/i.test(calledMethod);
+  const tries = write ? 1 : 3;
+  let res, lastErr;
+  for(let i = 0; i < tries; i++){
+    const ctl = (!write && typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const tm = ctl ? setTimeout(() => ctl.abort(), 8000) : null;
+    try{
+      res = await fetch('https://api.novaposhta.ua/v2.0/json/', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ apiKey: npApiKey, modelName, calledMethod, methodProperties }),
+        signal: ctl ? ctl.signal : undefined
+      });
+      clearTimeout(tm); lastErr = null; break;
+    }catch(e){
+      clearTimeout(tm);
+      lastErr = (e && e.name === 'AbortError') ? new TypeError('Failed to fetch') : e;
+      if(i < tries - 1) await new Promise(r => setTimeout(r, 700));
+    }
+  }
+  if(lastErr) throw lastErr;
   const data = await res.json();
   if(!data.success){
     throw new Error((data.errors && data.errors[0]) || (data.warnings && data.warnings[0]) || 'Помилка Нової Пошти API');
