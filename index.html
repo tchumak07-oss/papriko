@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.240 · 26.12.2026 00:45</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.241 · 26.12.2026 01:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3052,7 +3052,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86240; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86241; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8983,6 +8983,22 @@ async function tgCreateOrderFromEx(ex, opt){
     // правило Тараса: поки не відмічено «оплачено» — контроль оплати на всю суму замовлення (завжди)
     // v0.86.235: «оплачено» в підписі до скріна — замовлення вже оплачене: без контролю оплати, ТТН можна одразу
     const capPaid = /(^|[^а-яіїєґ])(оплачено|оплачений|оплачене|оплатили|оплатила|оплатив|сплачено)/i.test(caption) && !/(не|не\s+)оплач|не\s*сплач/i.test(caption);
+    // v0.86.241: ціна в підписі до скріна («(1290)», «1290 грн») — головніша за ціну з довідника
+    {
+      const ms = [...String(caption).matchAll(/\((\d{3,5})\)|(\d{3,5})\s*(?:грн|₴|гривень|гривні)/gi)];
+      const capPrice = ms.length ? Number(ms[ms.length - 1][1] || ms[ms.length - 1][2]) : 0;
+      if(capPrice > 0 && order.items.length && calcOrder(order).total !== capPrice){
+        if(order.items.length === 1){
+          const it0 = order.items[0];
+          it0.price = Math.round(capPrice / (it0.qty || 1) * 100) / 100;
+          order.discountType = 'none'; order.discountValue = '';
+        } else {
+          const sub = calcOrder({items: order.items}).subtotal;
+          if(capPrice < sub){ order.discountType = 'amount'; order.discountValue = sub - capPrice; }
+        }
+        notes.push('ℹ️ Ціну взято з підпису до скріна: ' + capPrice + ' грн');
+      }
+    }
     if(capPaid){ ex.payment = 'paid'; order.paid = true; order.paidVia = 'prepaid'; order.codAmount = ''; order.codReceivedAmount = calcOrder(order).total; order.codPaymentDate = todayStr(); }
     else order.codAmount = calcOrder(order).total;
     if(capPaid) notes.push('💳 Оплачено (так написано в підписі до скріна) — контроль оплати не ставив');
@@ -10968,15 +10984,39 @@ function setQuickOrderKit(value){
 }
 // тихо перераховує вагу з товарів (без alert) — викликається автоматично при зміні складу замовлення.
 // НЕ перезаписує вагу, якщо жоден товар не має вказаної ваги (щоб не затирати вже вписане вручну нулем).
+// v0.86.241: якщо в набору не вписана вага — рахуємо її зі складу (спеції в кг/г + орієнтовна вага тари)
+function kitWeightG(k, depth){
+  if(!k) return 0;
+  if(Number(k.weight) > 0) return Number(k.weight);
+  if((depth || 0) > 4) return 0;
+  let g = 0;
+  (k.components || []).forEach(c => {
+    const a = Number(c.amount) || 0; if(!(a > 0)) return;
+    if(c.refType === 'kit'){ g += kitWeightG(kitById(c.catalogId), (depth || 0) + 1) * a; return; }
+    const it = catalogItem(c.catalogId); if(!it) return;
+    const u = String(it.unit || '').toLowerCase().trim(), nm = String(it.name || '').toLowerCase();
+    if(u === 'кг' || u === 'л') g += a * 1000;
+    else if(u === 'г' || u === 'мл') g += a;
+    else {
+      const each = /наклейк|наліпк|листівк|стікер|пакет|фільтр|етикет/.test(nm) ? 5
+        : /млин/.test(nm) ? 300 : /скло/.test(nm) ? 200
+        : /коробк|бокс/.test(nm) ? 200
+        : /банк|пет/.test(nm) ? 40
+        : /блокнот|свічк/.test(nm) ? 300 : 50;
+      g += each * a;
+    }
+  });
+  return Math.round(g);
+}
 function autoUpdateWeightSilently(orderId){
   const o = orderById(orderId);
   if(!o) return;
   const totalGrams = o.items.reduce((sum, it) => {
     const k = kitById(it.kitId);
-    return sum + (k && k.weight ? k.weight : 0) * (it.qty||0);
+    return sum + kitWeightG(k) * (it.qty||0);
   }, 0);
   if(totalGrams === 0) return;
-  const kg = Math.round((totalGrams/1000) * 10) / 10;
+  const kg = Math.max(0.1, Math.round((totalGrams/1000) * 10) / 10);
   o.weight = kg;
   const input = document.getElementById(`ship-weight-${orderId}`);
   if(input) input.value = kg;
