@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.241 · 26.12.2026 01:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.242 · 26.12.2026 14:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3052,7 +3052,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86241; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86242; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8948,8 +8948,7 @@ async function tgCreateOrderFromEx(ex, opt){
       if(!order.ukrIndex) problems.push('немає індексу Укрпошти');
       else if(ukrBearer){
         try{
-          const data = await ukrClassifierCall(`/get_postoffices_by_postindex?pi=${encodeURIComponent(order.ukrIndex)}`);
-          const e = data && data.Entries && data.Entries.Entry && (Array.isArray(data.Entries.Entry) ? data.Entries.Entry[0] : data.Entries.Entry);
+          const e = await ukrOfficeByIndex(order.ukrIndex);
           if(e){ order.ukrCity = order.ukrCity || e.PDCITY_UA || e.CITY_UA || ''; order.ukrOfficeDesc = e.PO_SHORT || e.PO_LONG || ''; }
           else problems.push('індекс Укрпошти ' + order.ukrIndex + ' не знайдено');
         }catch(err){ /* класифікатор недоступний — місто з переписки, якщо є */ }
@@ -11196,6 +11195,16 @@ async function ukrApiCall(method, path, body, app, bearerOverride){
 async function ukrClassifierCall(path){
   return ukrApiCall(null, path, null, 'classifier');
 }
+// v0.86.242: відділення за індексом. Пересувних відділень (напр. 37262 Корсунівка) немає в get_postoffices_by_postindex —
+// тоді шукаємо ще й у get_postoffices_by_postcode_cityid_cityvpzid. Повертає запис у форматі {PDCITY_UA, PO_SHORT} або null.
+async function ukrOfficeByIndex(idx){
+  const first = d => d && d.Entries && d.Entries.Entry && (Array.isArray(d.Entries.Entry) ? d.Entries.Entry[0] : d.Entries.Entry);
+  const e = first(await ukrClassifierCall(`/get_postoffices_by_postindex?pi=${encodeURIComponent(idx)}`));
+  if(e) return e;
+  const e2 = first(await ukrClassifierCall(`/get_postoffices_by_postcode_cityid_cityvpzid?postcode=${encodeURIComponent(idx)}`));
+  if(!e2) return null;
+  return Object.assign({}, e2, { PDCITY_UA: e2.CITY_UA_VPZ || e2.CITY_UA || '', PO_SHORT: e2.POSTOFFICE_UA || e2.CITY_UA || '' });
+}
 
 async function lookupUkrIndex(orderId){
   const o = orderById(orderId);
@@ -11205,8 +11214,7 @@ async function lookupUkrIndex(orderId){
   if(!ukrBearer){ if(statusEl) statusEl.textContent = 'Спочатку вкажіть Bearer eCom вище.'; return; }
   if(statusEl) statusEl.textContent = 'Шукаю...';
   try{
-    const data = await ukrClassifierCall(`/get_postoffices_by_postindex?pi=${encodeURIComponent(o.ukrIndex)}`);
-    const entry = data && data.Entries && data.Entries.Entry && (Array.isArray(data.Entries.Entry) ? data.Entries.Entry[0] : data.Entries.Entry);
+    const entry = await ukrOfficeByIndex(o.ukrIndex);
     if(!entry){
       if(statusEl) statusEl.textContent = 'За цим індексом нічого не знайдено.';
       return;
