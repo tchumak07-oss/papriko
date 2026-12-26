@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.242 · 26.12.2026 14:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.243 · 26.12.2026 18:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3052,7 +3052,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86242; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86243; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -3229,6 +3229,19 @@ function scheduleSave(){
               if(ro.warehouseRef && !lo.warehouseRef && (!lo.cityRef || lo.cityRef === ro.cityRef)){ lo.warehouseRef = ro.warehouseRef; lo.warehouseDesc = ro.warehouseDesc; }
             }
           });
+          // v0.86.243: набори й позиції довідника, створені деінде (напр. із сервера), поки ця вкладка була відкрита, —
+          // додаємо, а не затираємо. Нові = id не менший за наш лічильник (видалені тут мають менший id і не повертаються).
+          try{
+            const addNew = (localArr, remoteArr, nextLocal) => {
+              const have = new Set(localArr.map(x => x.id)); let added = 0;
+              (Array.isArray(remoteArr) ? remoteArr : []).forEach(r => { if(r && !have.has(r.id) && r.id >= nextLocal){ localArr.push(r); added++; } });
+              return added;
+            };
+            const ak = addNew(kits, remote.kits, nextKitId), ac = addNew(catalog, remote.catalog, nextCatalogId);
+            nextKitId = Math.max(nextKitId, Number(remote.nextKitId) || 0, Math.max(0, ...kits.map(k => k.id)) + 1);
+            nextCatalogId = Math.max(nextCatalogId, Number(remote.nextCatalogId) || 0, Math.max(0, ...catalog.map(c => c.id)) + 1);
+            if(ak || ac) actAdd('синхр.', '', '', '⬇ Додано з сервера: наборів ' + ak + ', позицій довідника ' + ac);
+          }catch(e){ console.warn('kit merge', e); }
           resolveDuplicateOrderIds();
           dedupeSiteOrders();
           setSyncBadge('warn', 'На сервері з\'явились зміни з іншої вкладки/пристрою — об\'єднав з поточними (ваші щойно внесені зміни збережено).');
