@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.244 · 26.12.2026 19:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.245 · 26.12.2026 22:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3054,7 +3054,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86244; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86245; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -3533,6 +3533,21 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     openGlobalSearch();
     return;
+  }
+  // v0.86.245: Ctrl+Enter у відкритому замовленні — «Зберегти» (зберігає й згортає замовлення)
+  if((e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter')){
+    let btn = null;
+    for(let el = e.target; el && el !== document.body && !btn; el = el.parentElement){
+      if(el.querySelectorAll){ const bs = el.querySelectorAll('button[onclick^="saveOrder("]'); if(bs.length === 1) btn = bs[0]; else if(bs.length > 1) break; }
+    }
+    if(!btn){ const all = [...document.querySelectorAll('button[onclick^="saveOrder("]')].filter(b => b.offsetParent); if(all.length === 1) btn = all[0]; }
+    if(btn){
+      e.preventDefault();
+      const a = document.activeElement;
+      if(a && a !== document.body){ try{ a.dispatchEvent(new Event('input', {bubbles:true})); a.dispatchEvent(new Event('change', {bubbles:true})); a.blur(); }catch(_){} }
+      setTimeout(() => btn.click(), 30);
+      return;
+    }
   }
   if((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !typing && undoStack.length){
     e.preventDefault();
