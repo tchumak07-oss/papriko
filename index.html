@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.243 · 26.12.2026 18:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.244 · 26.12.2026 19:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -618,9 +618,11 @@
         <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;" title="Під кожним набором у замовленнях показати його склад (інгредієнти й кількість на це замовлення)"><input type="checkbox" id="pl-showComp" checked onchange="renderPackList()" style="width:auto;accent-color:var(--saffron);"> Показувати склад наборів</label>
         <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;" title="За замовчуванням готові набори зі складу віднімаються, і інгредієнти рахуються лише на те, що ще треба зібрати. З цією галочкою інгредієнти рахуються на ВСІ замовлення."><input type="checkbox" id="pl-ignoreStock" onchange="renderPackList()" style="width:auto;accent-color:var(--saffron);"> Інгредієнти на всі замовлення (не віднімати готові набори)</label>
       </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;font-size:13px;"><span>Контрагент:</span><select id="pl-cp" onchange="renderPackList()" style="width:auto;min-width:220px;"><option value="">— усі замовлення —</option></select></div>
       <div id="packListBody"></div>
       <div class="fb-row" style="margin-top:14px;">
         <button class="btn btn-primary btn-sm" onclick="printPackList()">🖨 Друк</button>
+        <button class="btn btn-sm" onclick="printPackListLabel()" title="Друк на наліпці 100×100 (принтер ТТН), масштаб 100%">🏷 Наліпка 100×100</button>
         <button class="btn btn-sm" onclick="sendPackListToTelegram()">Надіслати в Telegram</button>
         <span class="hint" id="packListStatus"></span>
       </div>
@@ -3052,7 +3054,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86243; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86244; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -16395,7 +16397,9 @@ function packListCollect(){
   const ignoreStock = !!(document.getElementById('pl-ignoreStock') && document.getElementById('pl-ignoreStock').checked);
   const showComp = !!(document.getElementById('pl-showComp') && document.getElementById('pl-showComp').checked);
   const today = todayStr();
+  const cpSel = document.getElementById('pl-cp'); const cpId = cpSel ? cpSel.value : '';
   const list = orders.filter(o => !o.shipped && !o.delivered && !isArchived(o) && isLiveOrder(o) && (o.items || []).length > 0
+      && (!cpId || String(o.counterpartyId || '') === String(cpId))
       && (!onlyTtn || o.ttnNumber || o.ukrTtnNumber)
       && (!onlyToday || o.date === today)).sort((a, b) => a.id - b.id);
 
@@ -16421,7 +16425,45 @@ function packListCollect(){
     return {item, need: amt, balance, short: Math.max(0, amt - Math.max(0, balance))};
   }).filter(Boolean).sort((a, b) => (b.short > 0) - (a.short > 0) || a.item.name.localeCompare(b.item.name));
 
-  return {list, kitRows, ingRows, showComp};
+  return {list, kitRows, ingRows, showComp, cpId};
+}
+
+// v0.86.244: список контрагентів, у яких є невідправлені замовлення (для фільтра «Що зібрати»)
+function fillPackListCp(){
+  const sel = document.getElementById('pl-cp'); if(!sel) return;
+  const cur = sel.value; const cnt = {};
+  orders.forEach(o => { if(o.counterpartyId && !o.shipped && !o.delivered && !isArchived(o) && isLiveOrder(o) && (o.items || []).length) cnt[o.counterpartyId] = (cnt[o.counterpartyId] || 0) + 1; });
+  const list = Object.keys(cnt).map(id => ({id, cp: counterpartyById(id), n: cnt[id]})).filter(x => x.cp).sort((a, b) => a.cp.name.localeCompare(b.cp.name, 'uk'));
+  sel.innerHTML = '<option value="">— усі замовлення —</option>' + list.map(x => `<option value="${escapeAttr(String(x.id))}">${escapeHtml(x.cp.name)} (${x.n})</option>`).join('');
+  if(list.some(x => String(x.id) === cur)) sel.value = cur;
+}
+
+// v0.86.244: те саме «Що зібрати», але компактно на наліпці 100×100 (якщо не влазить — продовження на наступних наліпках)
+function printPackListLabel(){
+  renderPackList();
+  const d = packListLast;
+  if(!d.list.length){ alert('Немає невідправлених замовлень за цими умовами.'); return; }
+  const cp = d.cpId ? counterpartyById(d.cpId) : null;
+  const kitHtml = d.kitRows.map(r => `<tr><td>${escapeHtml(r.k.name)}</td><td class="r">× ${r.qty}${r.ready && r.toMake < r.qty ? ' <small>(зібрати ' + r.toMake + ')</small>' : ''}</td></tr>`).join('');
+  const ingHtml = d.ingRows.filter(r => r.item.category !== 'Інше').map(r => `<tr><td>${escapeHtml(r.item.name)}</td><td class="r">${escapeHtml(packQty(r.need, r.item.unit))}</td></tr>`).join('');
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(frame);
+  const doc = frame.contentWindow.document;
+  doc.open();
+  doc.write(`<!doctype html><html lang="uk"><head><meta charset="utf-8"><title>Збір ${escapeHtml(cp ? cp.name : '')}</title><style>
+    @page{size:100mm 100mm;margin:3mm 4mm;} *{box-sizing:border-box;}
+    body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0;font-size:3.3mm;line-height:1.2;}
+    h1{font-size:4.6mm;margin:0 0 0.8mm;} .sub{font-size:2.9mm;margin-bottom:1.2mm;border-bottom:0.4mm solid #000;padding-bottom:0.8mm;}
+    h2{font-size:3.5mm;margin:1.6mm 0 0.4mm;text-transform:uppercase;}
+    table{width:100%;border-collapse:collapse;} td{padding:0.45mm 0;border-bottom:0.2mm dotted #000;vertical-align:top;font-weight:bold;} td.r{text-align:right;white-space:nowrap;padding-left:2mm;}
+    small{font-weight:normal;}
+  </style></head><body><h1>${escapeHtml(cp ? cp.name : 'Усі замовлення')}</h1>
+  <div class="sub">${escapeHtml(todayStr())} · замовлень: ${d.list.length} (№ ${d.list.map(o => o.id).join(', ')})</div>
+  <h2>Набори</h2><table>${kitHtml}</table>
+  ${ingHtml ? '<h2>Інгредієнти й упаковка</h2><table>' + ingHtml + '</table>' : ''}</body></html>`);
+  doc.close();
+  setTimeout(() => { frame.contentWindow.focus(); frame.contentWindow.print(); setTimeout(() => frame.remove(), 2000); }, 250);
 }
 
 // склад набору текстом: «Інгредієнт 0,1 г; …» (на mult штук); пропорції ≤ 2 знаків після коми, щоб 0,08 не округлялось до 0,1
@@ -16502,6 +16544,7 @@ function renderPackList(){
 
 function openPackListModal(){
   document.getElementById('packListStatus').textContent = '';
+  fillPackListCp();
   renderPackList();
   document.getElementById('packListModal').style.display = 'flex';
 }
