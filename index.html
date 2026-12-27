@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.246 · 27.12.2026 11:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.247 · 27.12.2026 15:00</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3054,7 +3054,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86246; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86247; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8703,6 +8703,38 @@ let tgLastUpdateId = 0;
 // перевідкриття вкладки або на іншому пристрої те саме повідомлення не стало замовленням удруге.
 let tgProcessedIds = [];
 
+// v0.86.247: альбом фото чекаємо, поки дійде повністю (Telegram може віддати частини в різних опитуваннях)
+const tgPendingAlbums = new Map();
+function tgCaptionPaid(caption){
+  caption = String(caption || '');
+  return /(^|[^а-яіїєґ])(оплачено|оплачений|оплачене|оплатили|оплатила|оплатив|сплачено)/i.test(caption) && !/(не|не\s+)оплач|не\s*сплач/i.test(caption);
+}
+// підпис прийшов уже після створення замовлення (друге фото альбому або підпис дописали до фото) — доповнюємо те саме замовлення
+async function tgApplyLateCaption(o, caption, replyTo){
+  caption = String(caption || '').trim(); if(!o || !caption) return;
+  const lines = [];
+  if(!String(o.notes || '').includes(caption)){ o.notes = (o.notes ? o.notes + '\n' : '') + '💬 ' + caption; lines.push('додав підпис у коментар'); }
+  if(tgCaptionPaid(caption) && !o.paid){
+    o.paid = true; o.paidVia = 'prepaid'; o.codAmount = ''; o.codReceivedAmount = calcOrder(o).total; o.codPaymentDate = todayStr();
+    o.notes = (o.notes ? o.notes + '\n' : '') + '💳 Оплачено (підпис надійшов окремо) — контроль оплати знято';
+    lines.push('💳 <b>позначив оплаченим</b>, контроль оплати знято');
+    const isUp = o.deliveryMethod === 'Укрпошта';
+    if((o.deliveryMethod === 'Нова Пошта' || isUp) && !o.ttnNumber && !o.ukrTtnNumber){
+      const why = o.tgHadProblems ? 'спершу перевірте замовлення' : (isUp ? tgUkrBlocker(o) : tgTtnBlocker(o));
+      if(why) lines.push('ТТН не створював: ' + why);
+      else {
+        if(isUp) await createUkrShipment(o.id); else await createNpWaybill(o.id);
+        const live = orderById(o.id) || o, num = isUp ? live.ukrTtnNumber : live.ttnNumber;
+        if(num) live.collapsed = true;
+        lines.push(num ? '📦 ТТН: <b>' + escapeHtml(num) + '</b>' : '⚠️ ТТН не вдалося створити — відкрийте замовлення в CRM');
+      }
+    }
+  }
+  if(!lines.length) return;
+  try{ renderOrders(); renderOrdersSummary(); }catch(e){}
+  scheduleSave();
+  await tgReply(replyTo, '✏️ Доповнив замовлення <b>' + escapeHtml(o.customer || '—') + '</b>:\n' + lines.join('\n'));
+}
 function tgMarkProcessed(message){
   const key = `${message.chat.id}:${message.message_id}`;
   if(tgProcessedIds.includes(key)) return false;
@@ -8776,9 +8808,23 @@ async function pollTelegramUpdates(){
       // кілька фото одним альбомом — один клієнт, розпізнаємо разом
       if(upd.message && upd.message.photo && String(upd.message.chat.id) === String(tgChatId) && !(upd.message.from && upd.message.from.is_bot)){
         if(tgMarkProcessed(upd.message)){
-          const g = upd.message.media_group_id || ('m' + upd.message.message_id);
-          if(!photoGroups.has(g)) photoGroups.set(g, []);
-          photoGroups.get(g).push(upd.message);
+          const mg = upd.message.media_group_id;
+          const prev = mg && orders.find(o => o.tgMediaGroup === mg);
+          if(prev){ if(upd.message.caption) await tgApplyLateCaption(prev, upd.message.caption, upd.message.message_id); }
+          else if(mg){ const pa = tgPendingAlbums.get(mg) || {msgs: [], t: 0}; pa.msgs.push(upd.message); pa.t = Date.now(); tgPendingAlbums.set(mg, pa); }
+          else photoGroups.set('m' + upd.message.message_id, [upd.message]);
+        }
+      }
+      // v0.86.247: підпис дописали до вже надісланого фото
+      if(upd.edited_message && upd.edited_message.photo && upd.edited_message.caption && String(upd.edited_message.chat.id) === String(tgChatId)){
+        const em = upd.edited_message;
+        const pa = em.media_group_id && tgPendingAlbums.get(em.media_group_id);
+        const pg = photoGroups.get('m' + em.message_id);
+        if(pa){ const i = pa.msgs.findIndex(m => m.message_id === em.message_id); if(i >= 0) pa.msgs[i] = em; }
+        else if(pg) pg[0] = em;
+        else {
+          const prev = orders.find(o => Array.isArray(o.tgMsgIds) && o.tgMsgIds.includes(em.message_id)) || (em.media_group_id && orders.find(o => o.tgMediaGroup === em.media_group_id));
+          if(prev) await tgApplyLateCaption(prev, em.caption, em.message_id);
         }
       }
       // текстове повідомлення (найчастіше — ПЕРЕСЛАНЕ людиною сповіщення від стороннього бота сайту:
@@ -8796,6 +8842,7 @@ async function pollTelegramUpdates(){
         }
       }
     }
+    for(const [mg, pa] of tgPendingAlbums){ if(Date.now() - pa.t >= 9000){ tgPendingAlbums.delete(mg); photoGroups.set(mg, pa.msgs.sort((a, b) => a.message_id - b.message_id)); } }
     for(const msgs of photoGroups.values()) await handleTelegramOrderScreens(msgs);
     try{ await pollAgentQueue(); }catch(e){ console.warn('agentQueue', e.message); }
   }catch(err){
@@ -8935,7 +8982,7 @@ async function handleTelegramOrderScreens(msgs){
       await tgReply(replyTo, '🤔 Не бачу на скріні даних для відправки (ПІБ, телефон, місто). Якщо це замовлення — створіть його вручну.');
       scheduleSave(); return;
     }
-    await tgCreateOrderFromEx(ex, {replyTo, caption});
+    await tgCreateOrderFromEx(ex, {replyTo, caption, msgIds: msgs.map(m => m.message_id), mediaGroup: msgs[0].media_group_id || ''});
   }catch(err){
     await tgReply(replyTo, '⚠️ Не вдалося обробити скрін: ' + escapeHtml(err.message) + '. Створіть замовлення вручну.');
     try{ scheduleSave(); }catch(e){}
@@ -8955,11 +9002,13 @@ async function tgCreateOrderFromEx(ex, opt){
       const today = Date.parse(todayStr());
       const dup = orders.find(o => !isArchived(o) && tgNormPhone(o.phone) === phone && Math.abs(today - Date.parse(o.date)) <= 3 * 86400000);
       if(dup){
+        if(opt.msgIds && caption && dup.tgCreatedAt && Date.now() - dup.tgCreatedAt < 30 * 60000){ await tgApplyLateCaption(dup, caption, replyTo); scheduleSave(); return; }
         await tgReply(replyTo, `⚠️ Замовлення на телефон ${escapeHtml(phone)} уже є: <b>${escapeHtml(dup.customer || '—')}</b> від ${escapeHtml(dup.date)}. Нове не створював — якщо це інше замовлення, створіть вручну.`);
         scheduleSave(); return;
       }
     }
     const order = newOrderDefaults(0);
+    if(opt.msgIds){ order.tgMsgIds = opt.msgIds; order.tgMediaGroup = opt.mediaGroup || ''; order.tgCreatedAt = Date.now(); }
     order.sendToTelegram = false; // замовлення прийшло з групи — вдруге туди не шлемо
     order.customer = String(ex.name || '').trim();
     order.phone = phone || cleanPhone(ex.phone);
@@ -9011,7 +9060,7 @@ async function tgCreateOrderFromEx(ex, opt){
     if(ex.specialRequest && !(caption && tgNormTxt(caption).includes(tgNormTxt(ex.specialRequest).slice(0, 25)))) notes.push('⚠️ Особливе побажання: ' + ex.specialRequest);
     // правило Тараса: поки не відмічено «оплачено» — контроль оплати на всю суму замовлення (завжди)
     // v0.86.235: «оплачено» в підписі до скріна — замовлення вже оплачене: без контролю оплати, ТТН можна одразу
-    const capPaid = /(^|[^а-яіїєґ])(оплачено|оплачений|оплачене|оплатили|оплатила|оплатив|сплачено)/i.test(caption) && !/(не|не\s+)оплач|не\s*сплач/i.test(caption);
+    const capPaid = tgCaptionPaid(caption);
     // v0.86.241: ціна в підписі до скріна («(1290)», «1290 грн») — головніша за ціну з довідника
     {
       const ms = [...String(caption).matchAll(/\((\d{3,5})\)|(\d{3,5})\s*(?:грн|₴|гривень|гривні)/gi)];
@@ -9075,6 +9124,7 @@ async function tgCreateOrderFromEx(ex, opt){
     try{ actAdd(opt.agentKey ? 'Messenger' : 'Telegram', order.id, order.customer || '', opt.actText || 'Створено зі скріна в Telegram-групі'); }catch(e){}
     autoUpdateWeightSilently(order.id);
     renderOrders(); renderOrdersSummary(); scheduleSave();
+    if(opt.msgIds) order.tgHadProblems = problems.length > 0;
     // ТТН одразу — лише коли все чисто: НП, відділення знайдено, оплата при отриманні, нема зауважень
     let ttnLine = '';
     if(order.deliveryMethod === 'Нова Пошта' || order.deliveryMethod === 'Укрпошта'){
