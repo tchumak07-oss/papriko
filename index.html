@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.245 · 26.12.2026 22:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.246 · 27.12.2026 11:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3054,7 +3054,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86245; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86246; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -22284,7 +22284,7 @@ function copyInvoiceDraft(id){
 // Працює лише в активній вкладці (sessionLocked = false), щоб два пристрої не завантажували те саме.
 const SITE_SYNC_EVERY_MS = 3 * 60 * 1000;
 const SITE_PAY_LABELS = {cod: 'накладений платіж', prepaid: 'передоплата', card: 'картка', chast: 'Покупка Частинами', privat: 'ПриватБанк'};
-let siteSyncTimer = null, siteSyncBusy = false;
+let siteSyncTimer = null, siteSyncBusy = false, siteSyncBusyAt = 0, siteSyncRunId = 0, siteSyncLastRun = 0;
 
 function siteSyncCfg(){
   if(!appSettings.siteSync || typeof appSettings.siteSync !== 'object') appSettings.siteSync = {};
@@ -22321,7 +22321,13 @@ async function siteApiGet(path){
   const c = siteSyncCfg();
   if(!fbAuth || !fbAuth.currentUser) throw new Error('потрібен вхід у програму');
   const token = await fbAuth.currentUser.getIdToken();
-  const res = await fetch(c.url + path, {headers: {'Authorization': 'Bearer ' + token}});
+  // v0.86.246: запит без відповіді понад 30 с обриваємо (після сну ноута fetch міг висіти вічно і блокувати всі перевірки)
+  const ac = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const tm = ac ? setTimeout(() => ac.abort(), 30000) : null;
+  let res;
+  try{ res = await fetch(c.url + path, {headers: {'Authorization': 'Bearer ' + token}, signal: ac ? ac.signal : undefined}); }
+  catch(e){ if(e && e.name === 'AbortError') throw new Error('сайт не відповів за 30 с'); throw e; }
+  finally{ if(tm) clearTimeout(tm); }
   let data = null; try{ data = await res.json(); }catch(e){}
   if(!res.ok || !data || data.ok === false){
     const msg = (data && (data.message || data.error)) || ('HTTP ' + res.status);
@@ -22852,12 +22858,12 @@ function siteIsCancelled(so){
 }
 async function runSiteImport(manual){
   const c = siteSyncCfg();
-  if(siteSyncBusy) return;
+  if(siteSyncBusy && Date.now() - siteSyncBusyAt < 4 * 60 * 1000) return; // зависла перевірка понад 4 хв не блокує нову
   if(!c.url){ if(manual) setSiteSyncStatus('Вкажіть адресу посередника.'); return; }
   if(!manual && !c.enabled) return;
   if(sessionLocked){ if(manual) setSiteSyncStatus('Ця вкладка неактивна — завантаження робить активна вкладка/пристрій.'); return; }
   if(!fbConnected){ if(manual) setSiteSyncStatus('Немає підключення до бази.'); return; }
-  siteSyncBusy = true;
+  siteSyncBusy = true; siteSyncBusyAt = Date.now(); siteSyncLastRun = Date.now(); const myRun = ++siteSyncRunId;
   try{
     // перший запуск — лише замовлення, змінені за останні 3 дні (а не вся історія сайту)
     const since = c.since || new Date(Date.now() - 3 * 86400000).toISOString();
@@ -22941,9 +22947,25 @@ async function runSiteImport(manual){
     setSiteSyncStatus('Помилка завантаження з сайту: ' + err.message);
     console.warn('[site import]', err);
   }finally{
-    siteSyncBusy = false;
+    if(myRun === siteSyncRunId) siteSyncBusy = false;
   }
 }
+// v0.86.246: після сну ноута, повернення інтернету чи повернення до вікна — одразу перевіряємо сайт
+(function(){
+  let wdLast = Date.now(), kickT = null;
+  const kick = (why, delay) => {
+    const c = siteSyncCfg(); if(!c.enabled || !c.url) return;
+    if(kickT) clearTimeout(kickT);
+    kickT = setTimeout(() => { kickT = null; console.log('[site import] перевірка: ' + why); runSiteImport(false); }, delay);
+  };
+  setInterval(() => {
+    const now = Date.now(), gap = now - wdLast; wdLast = now;
+    if(gap > 60000) kick('після сну', 8000);
+    else if(siteSyncLastRun && now - siteSyncLastRun > SITE_SYNC_EVERY_MS * 2 + 30000) kick('давно не було перевірки', 1000);
+  }, 20000);
+  window.addEventListener('online', () => kick('повернувся інтернет', 5000));
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && Date.now() - siteSyncLastRun > 60000) kick('вікно знову відкрите', 2000); });
+})();
 </script>
 </body>
 </html>
