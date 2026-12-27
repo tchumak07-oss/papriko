@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.247 · 27.12.2026 15:00</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.248 · 28.12.2026 01:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3054,7 +3054,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86247; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86248; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -23015,6 +23015,32 @@ async function runSiteImport(manual){
   }, 20000);
   window.addEventListener('online', () => kick('повернувся інтернет', 5000));
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && Date.now() - siteSyncLastRun > 60000) kick('вікно знову відкрите', 2000); });
+})();
+// v0.86.248: після зникнення Wi-Fi / сну ноута база могла «відпадати» на кілька хвилин (Firebase сам перепідключається повільно).
+// Перевіряємо зв'язок маленьким запитом; не відповідає за 8 с — примусово перепідключаємо і одразу перевіряємо Telegram.
+(function(){
+  let busy = false, wdLast = Date.now();
+  async function fbHeal(why){
+    if(busy || !fbDb || typeof firebase === 'undefined' || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    busy = true;
+    try{
+      const ok = await Promise.race([
+        fbDb.collection('spice-app').doc('agentQueue').get({source: 'server'}).then(() => true, () => false),
+        new Promise(r => setTimeout(() => r(false), 8000))
+      ]);
+      if(!ok){
+        console.log('[база] немає відповіді (' + why + ') — перепідключаю');
+        try{ await fbDb.disableNetwork(); }catch(e){}
+        await new Promise(r => setTimeout(r, 500));
+        try{ await fbDb.enableNetwork(); }catch(e){}
+      }
+      if(typeof tgPollInfo !== 'undefined' && !tgPollInfo.busy && typeof pollTelegramUpdates === 'function') setTimeout(() => pollTelegramUpdates(), 3000);
+    }catch(e){ console.warn('[база] перепідключення', e); }
+    finally{ busy = false; }
+  }
+  window.addEventListener('online', () => setTimeout(() => fbHeal('повернувся інтернет'), 4000));
+  setInterval(() => { const now = Date.now(), gap = now - wdLast; wdLast = now; if(gap > 60000) setTimeout(() => fbHeal('після сну'), 6000); }, 20000);
+  setInterval(() => fbHeal('планова перевірка'), 120000);
 })();
 </script>
 </body>
