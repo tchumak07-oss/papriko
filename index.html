@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.251 · 28.12.2026 22:45</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.252 · 28.12.2026 23:00</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -638,6 +638,7 @@
       <p class="hint" style="margin:0 0 12px;">Не відправлені замовлення (без скасованих, повернених і архіву), у яких є вибраний товар, і коментарі до них.</p>
       <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:12px;font-size:13px;">
         <span>SKU:</span><select id="sn-kit" onchange="renderSkuNotes()" style="width:auto;min-width:320px;"></select>
+        <input type="search" id="sn-q" oninput="renderSkuNotes()" placeholder="🔍 Пошук у коментарі (слово або частина)" style="width:auto;min-width:260px;">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="sn-onlyNotes" onchange="renderSkuNotes()" style="width:auto;accent-color:var(--saffron);"> Лише з коментарем</label>
       </div>
       <div id="skuNotesBody"></div>
@@ -3073,7 +3074,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86251; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86252; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -16654,11 +16655,13 @@ function skuNotesHtml(){
   const kid = Number(document.getElementById('sn-kit').value || 0); const k = kitById(kid);
   if(!k) return '<p class="hint">Виберіть SKU зі списку.</p>';
   const onlyNotes = document.getElementById('sn-onlyNotes').checked;
-  const list = skuNotesOrders().filter(o => o.items.some(it => it.kitId === kid) && (!onlyNotes || String(o.notes || '').trim())).sort((a, b) => a.id - b.id);
+  const q = String((document.getElementById('sn-q') || {}).value || '').trim().toLowerCase();
+  const list = skuNotesOrders().filter(o => o.items.some(it => it.kitId === kid) && (!onlyNotes || String(o.notes || '').trim()) && (!q || String(o.notes || '').toLowerCase().includes(q))).sort((a, b) => a.id - b.id);
+  const mark = t => { const e = escapeHtml(t); if(!q) return e; const qe = escapeHtml(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return e.replace(new RegExp(qe, 'gi'), m => '<mark>' + m + '</mark>'); };
   const qty = o => o.items.filter(it => it.kitId === kid).reduce((s, it) => s + (Number(it.qty) || 0), 0);
   const total = list.reduce((s, o) => s + qty(o), 0);
-  const rows = list.map(o => `<tr><td>${o.id}</td><td style="white-space:nowrap;">${escapeHtml(smsLogDateUa(o.date))}</td><td>${escapeHtml(o.customer || '—')}</td><td class="r">${qty(o)}</td><td style="white-space:nowrap;">${escapeHtml(o.ttnNumber || o.ukrTtnNumber || '—')}</td><td style="white-space:pre-wrap;">${o.notes ? escapeHtml(o.notes) : '<span class="hint">—</span>'}</td></tr>`).join('');
-  return `<div class="pl-h" style="font-weight:bold;margin-bottom:6px;">${escapeHtml((k.sku ? k.sku + ' · ' : '') + k.name)} — замовлень: ${list.length}, штук: ${total}</div>`
+  const rows = list.map(o => `<tr><td>${o.id}</td><td style="white-space:nowrap;">${escapeHtml(smsLogDateUa(o.date))}</td><td>${escapeHtml(o.customer || '—')}</td><td class="r">${qty(o)}</td><td style="white-space:nowrap;">${escapeHtml(o.ttnNumber || o.ukrTtnNumber || '—')}</td><td style="white-space:pre-wrap;">${o.notes ? mark(o.notes) : '<span class="hint">—</span>'}</td></tr>`).join('');
+  return `<div class="pl-h" style="font-weight:bold;margin-bottom:6px;">${escapeHtml((k.sku ? k.sku + ' · ' : '') + k.name)} — замовлень: ${list.length}, штук: ${total}${q ? ' · пошук у коментарі: «' + escapeHtml(q) + '»' : ''}</div>`
     + (list.length ? `<table class="pl-t" style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr><th style="text-align:left;">№</th><th style="text-align:left;">Дата</th><th style="text-align:left;">Клієнт</th><th class="r">К-сть</th><th style="text-align:left;">ТТН</th><th style="text-align:left;">Коментар</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="hint">Немає таких замовлень.</p>');
 }
 function renderSkuNotes(){ document.getElementById('skuNotesBody').innerHTML = skuNotesHtml(); }
