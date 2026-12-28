@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.249 · 28.12.2026 12:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.250 · 28.12.2026 22:10</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3054,7 +3054,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86249; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86250; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -9155,7 +9155,8 @@ async function tgCreateOrderFromEx(ex, opt){
 
 // Messenger-бот (сервер ~/papriko-agent/fbagent.py) кладе зібрані замовлення в spice-app/agentQueue (поле orders.<ключ>).
 // Активна вкладка забирає їх тут (разом з опитуванням Telegram), створює замовлення і прибирає з черги.
-// ТТН одразу не робимо: замовлення від бота перевіряє людина.
+// v0.86.250 (Тарас): ТТН для замовлень бота створюємо одразу, як і для скринів — якщо все зійшлося
+// (місто/відділення, ПІБ, вага, не передоплата). Не робимо, якщо клієнт просить позицію, якої немає на сайті.
 async function pollAgentQueue(){
   if(!fbDb || typeof firebase === 'undefined') return;
   tgClaimCleanup();
@@ -9168,8 +9169,9 @@ async function pollAgentQueue(){
       let ex = null; try{ ex = JSON.parse(item.ex || ''); }catch(e){}
       if(ex){
         try{
-          await tgCreateOrderFromEx(ex, {agentKey: key, origin: 'бот у Messenger', actText: 'Створено ботом у Messenger', allowTtn: false,
-            noTtnWhy: 'замовлення від бота — перевірте й створіть ТТН', title: '🤖 <b>Замовлення з Messenger (бот)</b>',
+          const askStock = /уточнити наявність/i.test(String(ex.specialRequest || '') + ' ' + String(ex.notes || ''));
+          await tgCreateOrderFromEx(ex, {agentKey: key, origin: 'бот у Messenger', actText: 'Створено ботом у Messenger', allowTtn: !askStock,
+            noTtnWhy: 'клієнт просить позицію, якої немає на сайті — уточніть наявність і створіть ТТН', title: '🤖 <b>Замовлення з Messenger (бот)</b>',
             extraNote: '🤖 Дані зібрав бот у Messenger' + (item.fbName ? ' (Facebook: ' + item.fbName + ')' : '') + ' — перевірте'});
         }catch(err){
           await tgReply(0, '⚠️ Бот Messenger передав замовлення, але CRM не змогла його створити: ' + escapeHtml(err.message));
