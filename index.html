@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.248 · 28.12.2026 01:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.249 · 28.12.2026 12:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3054,7 +3054,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86248; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86249; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -9092,12 +9092,14 @@ async function tgCreateOrderFromEx(ex, opt){
         let r = await npAutoResolveFields(order);
         // однакова назва в одній області (напр. двоє Княжичів у Київській) — розрізняємо за районом
         if(!r.ok && !order.cityRef && ex.district){
-          const dist = String(ex.district).toLowerCase().replace(/\s*(р-н|район).*$/, '').trim().slice(0, 5);
+          // v0.86.249: «Юріївський» (клієнт) = «Юр'ївський» (НП) — прибираємо апострофи, «ії» → «ї»
+          const dnorm = x => String(x || '').toLowerCase().replace(/[ʼ’`'"]/g, '').replace(/ії/g, 'ї').replace(/йі/g, 'ї');
+          const dist = dnorm(String(ex.district).replace(/\s*(р-н|район).*$/i, '').trim()).slice(0, 5);
           const cityName = String(order.city || '').toLowerCase().trim();
           const data = await npApiCall('Address', 'searchSettlements', {CityName: cityName, Limit: 50, Page: 1});
           const reg = String(order.region || '').toLowerCase().slice(0, 5);
           const c = ((data && data[0] && data[0].Addresses) || []).filter(a => String(a.MainDescription || '').toLowerCase() === cityName && Number(a.Warehouses) > 0
-            && (!reg || String(a.Area || '').toLowerCase().startsWith(reg)) && dist.length >= 4 && String(a.Present || '').toLowerCase().includes(dist));
+            && (!reg || String(a.Area || '').toLowerCase().startsWith(reg)) && dist.length >= 4 && dnorm(a.Present).includes(dist));
           if(c.length === 1){ order.city = c[0].Present || c[0].MainDescription; order.cityRef = c[0].DeliveryCity || c[0].Ref; order.settlementRef = c[0].Ref || ''; r = await npAutoResolveFields(order); }
         }
         // номера немає, але місто знайдено: шукаємо відділення за адресою з переписки, або беремо єдине в селі
@@ -12746,7 +12748,7 @@ async function npAutoResolveFields(o){
       for(const a of c){ try{ const wl = await npFetchAllWarehouses(a.DeliveryCity || a.Ref); if((wl||[]).some(x => String(x.Number) === wantNum0)) hits.push(a); }catch(e){} }
       if(hits.length === 1) c = hits;
     }
-    if(c.length !== 1) return {ok:false, why: c.length ? `${who}: «${o.city}» є в кількох областях — вкажіть область` : `${who}: місто «${o.city}» не знайдено в НП`};
+    if(c.length !== 1) return {ok:false, why: c.length ? (reg ? `${who}: «${o.city}» в цій області кілька (${c.length}) — вкажіть район` : `${who}: «${o.city}» є в кількох областях — вкажіть область`) : `${who}: місто «${o.city}» не знайдено в НП`};
     const a = c[0];
     o.city = a.Present || a.MainDescription; o.cityRef = a.DeliveryCity || a.Ref; o.settlementRef = a.Ref || '';
   }
