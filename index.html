@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.252 · 28.12.2026 23:00</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.253 · 28.12.2026 23:15</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -644,6 +644,7 @@
       <div id="skuNotesBody"></div>
       <div class="fb-row" style="margin-top:14px;">
         <button class="btn btn-primary btn-sm" onclick="printSkuNotes()">🖨 Друк</button>
+        <button class="btn btn-sm" onclick="printSkuNotesLabel()" title="Реєстр на наліпці 100×100 (принтер ТТН), масштаб 100%">🏷 Реєстр на наліпку 100×100</button>
       </div>
     </div>
   </div>
@@ -3074,7 +3075,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86252; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86253; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -16651,18 +16652,48 @@ function openSkuNotesModal(){
   document.getElementById('skuNotesModal').style.display = 'flex';
 }
 function closeSkuNotesModal(){ document.getElementById('skuNotesModal').style.display = 'none'; }
-function skuNotesHtml(){
+function skuNotesData(){
   const kid = Number(document.getElementById('sn-kit').value || 0); const k = kitById(kid);
-  if(!k) return '<p class="hint">Виберіть SKU зі списку.</p>';
+  if(!k) return null;
   const onlyNotes = document.getElementById('sn-onlyNotes').checked;
   const q = String((document.getElementById('sn-q') || {}).value || '').trim().toLowerCase();
   const list = skuNotesOrders().filter(o => o.items.some(it => it.kitId === kid) && (!onlyNotes || String(o.notes || '').trim()) && (!q || String(o.notes || '').toLowerCase().includes(q))).sort((a, b) => a.id - b.id);
-  const mark = t => { const e = escapeHtml(t); if(!q) return e; const qe = escapeHtml(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return e.replace(new RegExp(qe, 'gi'), m => '<mark>' + m + '</mark>'); };
   const qty = o => o.items.filter(it => it.kitId === kid).reduce((s, it) => s + (Number(it.qty) || 0), 0);
   const total = list.reduce((s, o) => s + qty(o), 0);
+  return {k, list, qty, total, q};
+}
+function skuNotesHtml(){
+  const d = skuNotesData();
+  if(!d) return '<p class="hint">Виберіть SKU зі списку.</p>';
+  const {k, list, qty, total, q} = d;
+  const mark = t => { const e = escapeHtml(t); if(!q) return e; const qe = escapeHtml(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return e.replace(new RegExp(qe, 'gi'), m => '<mark>' + m + '</mark>'); };
   const rows = list.map(o => `<tr><td>${o.id}</td><td style="white-space:nowrap;">${escapeHtml(smsLogDateUa(o.date))}</td><td>${escapeHtml(o.customer || '—')}</td><td class="r">${qty(o)}</td><td style="white-space:nowrap;">${escapeHtml(o.ttnNumber || o.ukrTtnNumber || '—')}</td><td style="white-space:pre-wrap;">${o.notes ? mark(o.notes) : '<span class="hint">—</span>'}</td></tr>`).join('');
   return `<div class="pl-h" style="font-weight:bold;margin-bottom:6px;">${escapeHtml((k.sku ? k.sku + ' · ' : '') + k.name)} — замовлень: ${list.length}, штук: ${total}${q ? ' · пошук у коментарі: «' + escapeHtml(q) + '»' : ''}</div>`
     + (list.length ? `<table class="pl-t" style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr><th style="text-align:left;">№</th><th style="text-align:left;">Дата</th><th style="text-align:left;">Клієнт</th><th class="r">К-сть</th><th style="text-align:left;">ТТН</th><th style="text-align:left;">Коментар</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="hint">Немає таких замовлень.</p>');
+}
+// v0.86.253: реєстр на наліпку 100×100 (принтер ТТН) — те, що зараз відфільтровано
+function printSkuNotesLabel(){
+  const d = skuNotesData();
+  if(!d){ alert('Спершу виберіть SKU.'); return; }
+  if(!d.list.length){ alert('Немає замовлень за цими умовами.'); return; }
+  const rows = d.list.map(o => `<tr><td class="n">№${o.id}</td><td>${escapeHtml(o.customer || '—')}${o.notes ? '<div class="c">' + escapeHtml(o.notes) + '</div>' : ''}</td><td class="r">× ${d.qty(o)}</td></tr>`).join('');
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(frame);
+  const doc = frame.contentWindow.document;
+  doc.open();
+  doc.write(`<!doctype html><html lang="uk"><head><meta charset="utf-8"><title>Реєстр ${escapeHtml(d.k.sku || '')}</title><style>
+    @page{size:100mm 100mm;margin:3mm 4mm;} *{box-sizing:border-box;}
+    body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0;font-size:3.3mm;line-height:1.2;}
+    h1{font-size:4.2mm;margin:0 0 0.8mm;} .sub{font-size:2.9mm;margin-bottom:1.2mm;border-bottom:0.4mm solid #000;padding-bottom:0.8mm;}
+    table{width:100%;border-collapse:collapse;} tr{page-break-inside:avoid;} td{padding:0.6mm 0;border-bottom:0.2mm dotted #000;vertical-align:top;font-weight:bold;}
+    td.n{white-space:nowrap;padding-right:2mm;} td.r{text-align:right;white-space:nowrap;padding-left:2mm;}
+    .c{font-weight:normal;font-size:3mm;white-space:pre-wrap;}
+  </style></head><body><h1>${escapeHtml((d.k.sku ? d.k.sku + ' · ' : '') + d.k.name)}</h1>
+  <div class="sub">${escapeHtml(todayStr())} · замовлень: ${d.list.length}, штук: ${d.total}${d.q ? ' · коментар: «' + escapeHtml(d.q) + '»' : ''}</div>
+  <table>${rows}</table></body></html>`);
+  doc.close();
+  setTimeout(() => { frame.contentWindow.focus(); frame.contentWindow.print(); setTimeout(() => frame.remove(), 2000); }, 250);
 }
 function renderSkuNotes(){ document.getElementById('skuNotesBody').innerHTML = skuNotesHtml(); }
 function printSkuNotes(){
