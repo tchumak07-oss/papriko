@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.258 · 29.12.2026 22:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.259 · 29.12.2026 22:50</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -641,7 +641,7 @@
         <input type="date" id="rem-date" style="width:auto;">
         <input type="time" id="rem-time" style="width:auto;">
         <select id="rem-repeat" style="width:auto;"></select>
-        <input type="number" id="rem-order" placeholder="№ замовлення (необов'язково)" min="1" style="width:200px;" oninput="remOrderHint()">
+        <label style="display:flex;align-items:center;gap:6px;">Замовлення №<input type="number" id="rem-order" placeholder="не прив'язано" min="1" style="width:130px;" oninput="remOrderHint()" title="Номер замовлення, до якого прив'язати нагадування (необов'язково)"></label>
         <span id="rem-order-hint" class="hint" style="flex-basis:100%;"></span>
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="rem-tg" checked style="width:auto;accent-color:var(--saffron);"> у Telegram-групу</label>
         <button class="btn btn-primary btn-sm" onclick="remAdd()">+ Додати</button>
@@ -3098,7 +3098,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86258; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86259; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
