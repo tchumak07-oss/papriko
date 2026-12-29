@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.254 · 29.12.2026 11:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.255 · 29.12.2026 13:50</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3075,7 +3075,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86254; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86255; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8900,8 +8900,28 @@ const TG_SCREEN_SCHEMA = {type:'object', additionalProperties:false,
     items:{type:'array', items:{type:'object', additionalProperties:false, required:['sku','text','qty'], properties:{sku:{type:'string'}, text:{type:'string'}, qty:{type:'integer'}}}},
     specialRequest:{type:'string'}, source:{type:'string'}, discountUah:{type:'number'}, notes:{type:'string'}
   }};
+// v0.86.255: у кількох наборів буває однаковий SKU (напр. SKU-147: цибулька і велика банка) — тоді в довіднику для бота ключ «SKU/id»
+function tgKitKey(k){
+  const sku = String(k.sku || '').trim();
+  if(!sku) return 'id' + k.id;
+  return kits.some(x => x !== k && !x.archived && String(x.sku || '').trim() === sku) ? sku + '/' + k.id : sku;
+}
+function tgFindKit(key, text){
+  key = String(key || '').trim(); if(!key) return null;
+  const live = kits.filter(k => !k.archived);
+  let m = key.match(/\/(\d+)$/) || key.match(/^id(\d+)$/);
+  if(m){ const k = live.find(x => x.id === Number(m[1])); if(k) return k; key = key.replace(/\/\d+$/, ''); }
+  const c = live.filter(k => String(k.sku || '').trim() === key);
+  if(c.length === 1) return c[0];
+  if(c.length > 1){ // кілька з одним SKU — вибираємо за назвою з тексту, інакше не вгадуємо
+    const n = s => String(s || '').toLowerCase().replace(/[^a-zа-яіїєґ0-9]/gi, '');
+    const t = n(text); const hit = c.filter(k => t && (t.includes(n(k.name)) || n(k.name).includes(t)));
+    return hit.length === 1 ? hit[0] : null;
+  }
+  return null;
+}
 function tgScreenSystemPrompt(){
-  const list = kits.filter(k => !k.archived && k.name).map(k => `${k.sku || ''} | ${k.name} | ${k.type || ''} | ${k.price || 0} грн`).join('\n');
+  const list = kits.filter(k => !k.archived && k.name).map(k => `${tgKitKey(k)} | ${k.name} | ${k.type || ''} | ${k.price || 0} грн`).join('\n');
   return 'Ти допомагаєш магазину спецій PAPRIKO оформлювати замовлення зі скріншотів переписки з клієнтами (Facebook Messenger, Instagram, Viber тощо).\n' +
     'Повідомлення клієнта — сірі бульбашки зліва, повідомлення магазину — сині справа. Дані замовлення беремо з повідомлень клієнта; домовленості магазину (ціна, знижка, заміна) теж враховуємо.\n' +
     'Правила:\n' +
@@ -9066,7 +9086,7 @@ async function tgCreateOrderFromEx(ex, opt){
     (ex.items || []).forEach(it => {
       const qty = Number(it.qty) > 0 ? Math.round(Number(it.qty)) : 1;
       const sku = String(it.sku || '').trim();
-      const kit = (sku && kits.find(k => !k.archived && String(k.sku||'').trim() === sku)) || null;
+      const kit = tgFindKit(sku, it.text);
       if(kit) addKitToOrderItems(order, kit, qty);
       else unmatched.push((it.text || sku || '?') + (qty > 1 ? ' ×' + qty : ''));
     });
