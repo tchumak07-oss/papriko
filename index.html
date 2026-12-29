@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.257 · 29.12.2026 21:00</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.258 · 29.12.2026 22:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -641,6 +641,8 @@
         <input type="date" id="rem-date" style="width:auto;">
         <input type="time" id="rem-time" style="width:auto;">
         <select id="rem-repeat" style="width:auto;"></select>
+        <input type="number" id="rem-order" placeholder="№ замовлення (необов'язково)" min="1" style="width:200px;" oninput="remOrderHint()">
+        <span id="rem-order-hint" class="hint" style="flex-basis:100%;"></span>
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="rem-tg" checked style="width:auto;accent-color:var(--saffron);"> у Telegram-групу</label>
         <button class="btn btn-primary btn-sm" onclick="remAdd()">+ Додати</button>
       </div>
@@ -3096,7 +3098,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86257; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86258; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -16767,7 +16769,7 @@ function printSkuNotes(){
 
 // v0.86.257: нагадування. Зберігаються в CRM (reminders); у Telegram-групу їх надсилає сервер (~/papriko-agent/remind.py, cron щохвилини),
 // у самій CRM — спливаюче вікно. Час — київський (час пристрою). Повтор: once / daily / weekdays / weekly / monthly.
-let reminders = [];
+var reminders = Array.isArray(window.reminders) ? window.reminders : []; // var: картки замовлень можуть рендеритись раніше за цей рядок
 const REM_REPEAT = {once: 'Один раз', daily: 'Щодня', weekdays: 'По буднях (пн–пт)', weekly: 'Щотижня', monthly: 'Щомісяця'};
 const REM_DAYS = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 function remStart(r){ const m = String(r.at || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) : null; }
@@ -16795,15 +16797,24 @@ function remWhen(r){
   return REM_REPEAT[rp].toLowerCase() + ' о ' + hm;
 }
 function remFmt(d){ return d ? d.toLocaleDateString('uk-UA', {weekday: 'short', day: '2-digit', month: '2-digit'}) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : ''; }
-function openRemModal(){
+function openRemModal(orderId){
+  document.getElementById('rem-order').value = orderId ? String(orderId) : '';
+  remOrderHint();
   const sel = document.getElementById('rem-repeat');
   if(!sel.options.length) sel.innerHTML = Object.keys(REM_REPEAT).map(k => '<option value="' + k + '">' + REM_REPEAT[k] + '</option>').join('');
   const d = new Date(Date.now() + 3600e3);
   if(!document.getElementById('rem-date').value) document.getElementById('rem-date').value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   if(!document.getElementById('rem-time').value) document.getElementById('rem-time').value = String(d.getHours()).padStart(2, '0') + ':00';
-  renderRemList();
+  renderRemList(orderId);
   document.getElementById('remModal').style.display = 'flex';
   setTimeout(() => document.getElementById('rem-text').focus(), 50);
+}
+function remOrderLabel(oid){ const o = orderById(oid); return o ? '№' + o.id + ' ' + (o.customer || '') + (o.phone ? ', ' + o.phone : '') : '№' + oid + ' (не знайдено)'; }
+function remOrderLink(oid){ return '<a href="#" style="color:var(--saffron);" onclick="closeRemModal();const b=document.getElementById(\'remPopup\');if(b)b.remove();goToOrder(' + Number(oid) + ');return false;">' + escapeHtml(remOrderLabel(oid)) + '</a>'; }
+function remCountFor(oid){ const now = new Date(); return (reminders || []).filter(r => r.orderId === oid && !r.off && remNextOcc(r, now)).length; }
+function remOrderHint(){
+  const oid = Number(document.getElementById('rem-order').value || 0), el = document.getElementById('rem-order-hint');
+  el.innerHTML = !oid ? '' : orderById(oid) ? '🔗 Прив\'язано до замовлення ' + remOrderLink(oid) : '⚠️ Замовлення №' + oid + ' не знайдено';
 }
 function closeRemModal(){ document.getElementById('remModal').style.display = 'none'; }
 function remAdd(){
@@ -16812,26 +16823,29 @@ function remAdd(){
   const repeat = document.getElementById('rem-repeat').value || 'once';
   if(!text){ alert('Напишіть, що нагадати.'); return; }
   if(!date || !time){ alert('Вкажіть дату й час.'); return; }
+  const oid = Number(document.getElementById('rem-order').value || 0);
+  if(oid && !orderById(oid)){ alert('Замовлення №' + oid + ' не знайдено.'); return; }
   const r = {id: 'r' + Date.now().toString(36), text, at: date + 'T' + time, repeat, tg: document.getElementById('rem-tg').checked, created: Date.now()};
+  if(oid) r.orderId = oid;
   if(repeat === 'once' && remStart(r) <= new Date()){ alert('Цей час уже минув — виберіть пізніший.'); return; }
   reminders.push(r);
   // щоб не спливло одразу «пропущене» (час першого повтору вже минув сьогодні) — позначаємо вже бачене
   try{ const seen = JSON.parse(localStorage.getItem('remSeen') || '{}'); const o = remLastOcc(r, new Date()); if(o){ seen[r.id] = o.getTime(); localStorage.setItem('remSeen', JSON.stringify(seen)); } }catch(e){}
   document.getElementById('rem-text').value = '';
-  scheduleSave(); renderRemList();
+  scheduleSave(); renderRemList(); if(oid) renderOrders();
 }
 function remToggle(id){ const r = reminders.find(x => x.id === id); if(!r) return; r.off = !r.off; scheduleSave(); renderRemList(); }
 function remDelete(id){
   const r = reminders.find(x => x.id === id); if(!r) return;
   if(!confirm('Видалити нагадування «' + r.text + '»?')) return;
-  reminders = reminders.filter(x => x.id !== id); scheduleSave(); renderRemList();
+  reminders = reminders.filter(x => x.id !== id); scheduleSave(); renderRemList(); if(r.orderId) renderOrders();
 }
-function renderRemList(){
+function renderRemList(orderId){
   const now = new Date();
-  const list = reminders.map(r => ({r, next: r.off ? null : remNextOcc(r, now)})).sort((a, b) => (a.next ? a.next.getTime() : 9e15) - (b.next ? b.next.getTime() : 9e15));
+  const list = reminders.map(r => ({r, next: r.off ? null : remNextOcc(r, now)})).sort((a, b) => ((orderId && b.r.orderId === orderId) - (orderId && a.r.orderId === orderId)) || ((a.next ? a.next.getTime() : 9e15) - (b.next ? b.next.getTime() : 9e15)));
   document.getElementById('remList').innerHTML = !list.length ? '<p class="hint">Нагадувань ще немає.</p>' :
-    '<table class="pl-t" style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr><th style="text-align:left;">Що</th><th style="text-align:left;">Коли</th><th style="text-align:left;">Наступне</th><th>Telegram</th><th></th></tr></thead><tbody>' +
-    list.map(({r, next}) => '<tr style="' + (r.off || !next ? 'opacity:0.5;' : '') + '"><td style="white-space:pre-wrap;">' + escapeHtml(r.text) + '</td><td>' + escapeHtml(remWhen(r)) + '</td><td style="white-space:nowrap;">' +
+    '<table class="pl-t" style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr><th style="text-align:left;">Що</th><th style="text-align:left;">Замовлення</th><th style="text-align:left;">Коли</th><th style="text-align:left;">Наступне</th><th>Telegram</th><th></th></tr></thead><tbody>' +
+    list.map(({r, next}) => '<tr style="' + (r.off || !next ? 'opacity:0.5;' : '') + '"><td style="white-space:pre-wrap;">' + escapeHtml(r.text) + '</td><td>' + (r.orderId ? remOrderLink(r.orderId) : '<span class="hint">—</span>') + '</td><td>' + escapeHtml(remWhen(r)) + '</td><td style="white-space:nowrap;">' +
       (r.off ? 'вимкнено' : next ? escapeHtml(remFmt(next)) : 'минуло') + '</td><td style="text-align:center;">' + (r.tg !== false ? '✓' : '—') + '</td><td style="white-space:nowrap;text-align:right;">' +
       '<button class="btn btn-sm" onclick="remToggle(\'' + r.id + '\')">' + (r.off ? '▶ Увімкнути' : '⏸ Вимкнути') + '</button> <button class="btn-ghost" onclick="remDelete(\'' + r.id + '\')" aria-label="Видалити">×</button></td></tr>').join('') + '</tbody></table>';
 }
@@ -16855,7 +16869,7 @@ function remCheckApp(){
     box.innerHTML = '<div style="font-weight:bold;font-size:16px;margin-bottom:8px;">⏰ Нагадування</div><div id="remPopupList"></div><div style="text-align:right;margin-top:10px;"><button class="btn btn-primary btn-sm" onclick="document.getElementById(\'remPopup\').remove()">OK</button></div>';
     document.body.appendChild(box);
   }
-  document.getElementById('remPopupList').insertAdjacentHTML('beforeend', due.map(({r, o}) => '<div style="padding:6px 0;border-top:1px solid var(--border);"><div style="white-space:pre-wrap;font-size:15px;">' + escapeHtml(r.text) + '</div><div class="hint">' + escapeHtml(remFmt(o)) + '</div></div>').join(''));
+  document.getElementById('remPopupList').insertAdjacentHTML('beforeend', due.map(({r, o}) => '<div style="padding:6px 0;border-top:1px solid var(--border);"><div style="white-space:pre-wrap;font-size:15px;">' + escapeHtml(r.text) + '</div>' + (r.orderId ? '<div>📦 ' + remOrderLink(r.orderId) + '</div>' : '') + '<div class="hint">' + escapeHtml(remFmt(o)) + '</div></div>').join(''));
   try{ const a = new AudioContext(), g = a.createGain(), os = a.createOscillator(); os.frequency.value = 880; g.gain.value = 0.15; os.connect(g); g.connect(a.destination); os.start(); os.stop(a.currentTime + 0.4); }catch(e){}
 }
 setInterval(() => { try{ remCheckApp(); }catch(e){} }, 30000);
@@ -18342,6 +18356,7 @@ function orderExpandedHtml(o, num){
           <button class="btn btn-sm" onclick="printTtnSticker(${o.id})" title="Надрукувати наклейку ТТН (НП 100×100; Укрпошта — PDF)">🖨 Наклейка ТТН</button>
           <button class="btn btn-sm" onclick="whyNotInPacker(${o.id})" title="Перевірити, чи це замовлення є на сервері й чому наборщик його показує або ховає">🔎 Чому не в наборщику</button>
           <button class="btn btn-sm" onclick="refreshOrderPrices(${o.id})" title="Підставити поточні ціни продажу з «Товарів» у всі позиції цього замовлення">🔄 Оновити ціни</button>
+          <button class="btn btn-sm" onclick="openRemModal(${o.id})" title="Нагадування, прив'язане до цього замовлення">⏰ Нагадати${remCountFor(o.id) ? ' (' + remCountFor(o.id) + ')' : ''}</button>
           <button class="btn btn-sm" onclick="orderToKitOpen(${o.id})" title="Створити в «Товарах» новий набір з усіх позицій цього замовлення">📦 Зробити набір</button>
           <button class="btn-ghost" onclick="removeOrder(${o.id})" aria-label="Видалити замовлення">×</button>
         </div>
