@@ -77,7 +77,7 @@
 
 <div id="app" style="display:none;">
   <header>
-    <h1>📦 Наборщик <small id="packerVer" style="font-size:11px;font-weight:400;opacity:.6;margin-left:6px;">v1.9 · 15.12.2026 20:15</small></h1>
+    <h1>📦 Наборщик <small id="packerVer" style="font-size:11px;font-weight:400;opacity:.6;margin-left:6px;">v1.10 · 30.12.2026 10:40</small></h1>
     <button class="chip" id="soundBtn" onclick="toggleSound()">🔕 Звук вимкнено</button>
     <button class="chip" id="refreshBtn" onclick="refreshStatuses(true)">🔄 Оновити</button>
     <span class="sync" id="syncLbl">Підключення…</span>
@@ -139,6 +139,7 @@
         <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pickOnlyTodo" onchange="renderPick()"> Лише ще не зібрані</label>
         <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pickOnlyPaid" onchange="renderPick()"> Лише оплачені наперед</label>
         <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pickOnlyUrgent" onchange="renderPick()"> 🔥 Лише термінові</label>
+        <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pickNoDefer" checked onchange="renderPick()"> ⏳ Без відкладених</label>
         <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pickExpand" onchange="renderPick()"> Розкласти набори на складові</label>
         <button class="btn sm ghost" onclick="copyPick()">📋 Скопіювати список</button>
       </div>
@@ -410,6 +411,14 @@ function packedDate(o){ // → 'YYYY-MM-DD' або ''
     return `${y}-${z2(m[2])}-${z2(m[1])}`;
   }
   return '';
+}
+// v1.10: відкладена відправка (поле shipAfter з CRM, v0.86.261) — не відправляти раніше дати
+function deferInfo(o){
+  const d = String((o && o.shipAfter) || ''); if(!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  const t = todayStr(), dm = d.slice(8, 10) + '.' + d.slice(5, 7);
+  if(d > t) return {future: true, label: '⏳ ВІДПРАВКА З ' + dm};
+  if(d === t) return {future: false, label: '📦 ВІДКЛАДЕНЕ: СЬОГОДНІ'};
+  return null;
 }
 function ukDate(s){ const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}.${m[2]}.${m[1]}` : (s || ''); }
 
@@ -727,7 +736,8 @@ function pickData(){
   const onlyTodo = !!($('pickOnlyTodo') && $('pickOnlyTodo').checked);
   const onlyPaid = !!($('pickOnlyPaid') && $('pickOnlyPaid').checked);
   const onlyUrgent = !!($('pickOnlyUrgent') && $('pickOnlyUrgent').checked);
-  const open = orders.filter(o => isActiveUnshipped(o) && (o.items || []).length > 0 && (!onlyTodo || !o.packed) && (!onlyPaid || o.paid) && (!onlyUrgent || o.urgent))
+  const noDefer = !!($('pickNoDefer') && $('pickNoDefer').checked);
+  const open = orders.filter(o => isActiveUnshipped(o) && (o.items || []).length > 0 && (!onlyTodo || !o.packed) && (!onlyPaid || o.paid) && (!onlyUrgent || o.urgent) && !(noDefer && deferInfo(o) && deferInfo(o).future))
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (a.id - b.id));
   const map = new Map();
   open.forEach(o => (o.items || []).forEach(it => {
@@ -813,7 +823,8 @@ function renderOrders(){
   const open = base.filter(o => !isPending(o));
   const nPend = base.length - open.length;
   const nDone = open.filter(o => o.packed).length;
-  $('counts').textContent = `Не відправлено: ${open.length} · зібрано: ${nDone} · лишилось зібрати: ${open.length - nDone}` + (nPend ? ` · чекають підтвердження перевізника: ${nPend}` : '');
+  const nDef = open.filter(o => deferInfo(o) && deferInfo(o).future).length;
+  $('counts').textContent = `Не відправлено: ${open.length} · зібрано: ${nDone} · лишилось зібрати: ${open.length - nDone}` + (nDef ? ` · відкладено: ${nDef}` : '') + (nPend ? ` · чекають підтвердження перевізника: ${nPend}` : '');
   // стабільна нумерація: за датою й номером замовлення серед усіх не відправлених (фільтр її не змінює)
   base.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (a.id - b.id));
   const numOf = new Map(base.map((o, i) => [o, i + 1]));
@@ -841,13 +852,14 @@ function renderOrders(){
   else if(srt === 'name') list.sort((a, b) => String(a.customer || '').localeCompare(String(b.customer || ''), 'uk') || byNum(a, b));
   else if(srt === 'city') list.sort((a, b) => cityOf(a).localeCompare(cityOf(b), 'uk') || byNum(a, b));
   else list.sort(byNum);
+  { const fut = o => !!(deferInfo(o) && deferInfo(o).future); list = list.filter(o => !fut(o)).concat(list.filter(fut)); }
   if(!list.length){ $('list').innerHTML = '<div class="empty">Немає замовлень.</div>'; return; }
   $('list').innerHTML = list.map(o => {
     const lines = itemLines(o);
     const uid = o.uid || ('id' + o.id);
     const isNew = seen && !seen.has(uidOf(o));
     return `<div class="card${o.packed ? ' packed' : ''}${isNew ? ' isnew' : ''}"${isPending(o) ? ' style="border-color:var(--saffron);"' : ''}>
-      <div class="name"><span class="num">№${numOf.get(o)}</span> ${esc(o.customer || 'Без імені')}${o.urgent ? '<span class="newtag" style="background:#d9534f;color:#fff;">🔥 ТЕРМІНОВО</span>' : ''}${baseNameTag(o)}${isNew ? '<span class="newtag">НОВЕ</span>' : ''}</div>
+      <div class="name"><span class="num">№${numOf.get(o)}</span> ${esc(o.customer || 'Без імені')}${o.urgent ? '<span class="newtag" style="background:#d9534f;color:#fff;">🔥 ТЕРМІНОВО</span>' : ''}${deferInfo(o) ? '<span class="newtag" style="background:#e0a030;color:#241500;">' + esc(deferInfo(o).label) + '</span>' : ''}${baseNameTag(o)}${isNew ? '<span class="newtag">НОВЕ</span>' : ''}</div>
       <div class="muted">${o.phone ? `<a href="tel:${esc(String(o.phone).replace(/[^\d+]/g, ''))}">${esc(o.phone)}</a>` : 'немає телефону'} · ${esc(ukDate(o.date))}</div>
       <div style="margin-top:6px;">${carrierBadge(o)}${esc(destination(o) || '—')}</div>
       ${ttnOf(o) ? `<div class="mono muted">ТТН ${esc(ttnOf(o))}</div>` : ''}

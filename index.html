@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.260 · 29.12.2026 23:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.261 · 30.12.2026 10:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -615,6 +615,7 @@
       <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px;">
         <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;"><input type="checkbox" id="pl-onlyTtn" onchange="renderPackList()" style="width:auto;accent-color:var(--saffron);"> Лише з готовою ТТН</label>
         <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;"><input type="checkbox" id="pl-onlyToday" onchange="renderPackList()" style="width:auto;accent-color:var(--saffron);"> Лише створені сьогодні</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;" title="Замовлення з відкладеною відправкою (дата ще не настала) не рахувати"><input type="checkbox" id="pl-noDefer" checked onchange="renderPackList()" style="width:auto;accent-color:var(--saffron);"> Без відкладених</label>
         <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;" title="Під кожним набором у замовленнях показати його склад (інгредієнти й кількість на це замовлення)"><input type="checkbox" id="pl-showComp" checked onchange="renderPackList()" style="width:auto;accent-color:var(--saffron);"> Показувати склад наборів</label>
         <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;" title="За замовчуванням готові набори зі складу віднімаються, і інгредієнти рахуються лише на те, що ще треба зібрати. З цією галочкою інгредієнти рахуються на ВСІ замовлення."><input type="checkbox" id="pl-ignoreStock" onchange="renderPackList()" style="width:auto;accent-color:var(--saffron);"> Інгредієнти на всі замовлення (не віднімати готові набори)</label>
       </div>
@@ -3125,7 +3126,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86260; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86261; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -7751,6 +7752,7 @@ async function notifyTelegramShipment(o){
   const lines = [
     `${paidIcon} <b>Нова відправка</b>`,
     ...(o.urgent ? ['🔥🔥 <b>ТЕРМІНОВЕ ЗАМОВЛЕННЯ</b> 🔥🔥'] : []),
+    ...(o.shipAfter && !o.shipped ? ['⏳ <b>Відкладена відправка: не раніше ' + o.shipAfter.split('-').reverse().join('.') + '</b>'] : []),
     `Клієнт: ${escapeHtml(o.customer||'—')}${o.phone ? ' · '+escapeHtml(o.phone) : ''}`,
     itemsText,
     `Сума: ${fmt(c.total)} грн — ${paidText}`,
@@ -10853,6 +10855,30 @@ function setOrderUrgent(id, checked){
   if(checked) o.urgent = true; else delete o.urgent;
   scheduleSave();
   try{ renderOrders(); }catch(e){}
+}
+// v0.86.261: відкладена відправка — o.shipAfter 'YYYY-MM-DD' (не відправляти раніше цієї дати). Бачить і наборщик (packer.html).
+function deferInfo(o){
+  const d = String((o && o.shipAfter) || ''); if(!/^\d{4}-\d{2}-\d{2}$/.test(d) || o.shipped || o.delivered) return null;
+  const t = todayStr(), dm = d.slice(8, 10) + '.' + d.slice(5, 7);
+  if(d > t) return {future: true, date: d, short: '⏳ з ' + dm, label: '⏳ Відправка з ' + dm};
+  if(d === t) return {future: false, date: d, short: '📦 сьогодні', label: '📦 Відкладене: відправити сьогодні'};
+  return null;
+}
+function setOrderShipAfter(id, val){
+  const o = orderById(id); if(!o) return;
+  if(val && /^\d{4}-\d{2}-\d{2}$/.test(val)){
+    if(val <= todayStr() && !confirm('Ця дата — сьогодні або вже минула. Все одно поставити?')){ try{ renderOrders(); }catch(e){} return; }
+    o.shipAfter = val;
+  } else delete o.shipAfter;
+  scheduleSave();
+  try{ renderOrders(); }catch(e){}
+}
+function deferControlHtml(o){
+  const di = deferInfo(o);
+  return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px;font-size:13px;${di && di.future ? 'color:#e0a030;font-weight:600;' : ''}">
+    <span>⏳ Відкласти відправку до</span><input type="date" value="${escapeAttr(o.shipAfter || '')}" min="${todayStr()}" onchange="setOrderShipAfter(${o.id}, this.value)" style="width:auto;padding:3px 6px;">
+    ${o.shipAfter ? `<button class="btn-ghost" type="button" onclick="setOrderShipAfter(${o.id}, '')" title="Прибрати відкладення">× не відкладати</button>` : '<span class="hint">не відкладено</span>'}
+  </div>`;
 }
 function urgentToggleHtml(o){
   return `<label style="display:flex;gap:8px;align-items:center;margin:0 0 8px;font-size:13px;cursor:pointer;${o.urgent?'color:var(--danger);font-weight:600;':''}"><input type="checkbox" ${o.urgent?'checked':''} onchange="setOrderUrgent(${o.id}, this.checked)"> 🔥 Термінове замовлення</label>`;
@@ -14672,6 +14698,7 @@ function archiveExpandedHtml(o){
       <div class="hint" style="margin-bottom:10px;">${c.discount>0 ? `Сума без знижки: ${fmt(c.subtotal)} грн · Знижка: −${fmt(c.discount)} грн · ` : ''}Сума замовлення: <strong style="color:var(--saffron);">${fmt(c.total)} грн</strong></div>
 
       ${urgentToggleHtml(o)}
+      ${deferControlHtml(o)}
       <textarea class="order-notes" rows="2" placeholder="Примітки" oninput="updateOrderField(${o.id},'notes',this.value)" style="margin-bottom:10px;">${escapeAttr(o.notes||'')}</textarea>
 
       ${deliveryBlockHtml(o)}
@@ -16563,7 +16590,8 @@ function packListCollect(){
   const list = orders.filter(o => !o.shipped && !o.delivered && !isArchived(o) && isLiveOrder(o) && (o.items || []).length > 0
       && (!cpId || String(o.counterpartyId || '') === String(cpId))
       && (!onlyTtn || o.ttnNumber || o.ukrTtnNumber)
-      && (!onlyToday || o.date === today)).sort((a, b) => a.id - b.id);
+      && (!onlyToday || o.date === today)
+      && !(document.getElementById('pl-noDefer') && document.getElementById('pl-noDefer').checked && deferInfo(o) && deferInfo(o).future)).sort((a, b) => a.id - b.id);
 
   const kitQty = new Map();
   list.forEach(o => o.items.forEach(it => { if(kitById(it.kitId)) kitQty.set(it.kitId, (kitQty.get(it.kitId) || 0) + (it.qty || 0)); }));
@@ -18108,7 +18136,7 @@ function ordRowHtml(o, num, arch){
   return `<div class="ot-row${cur ? ' ot-cur' : ''}${sel ? ' ot-sel' : ''}${o.urgent ? ' ot-urgent' : ''}" role="row" id="otr-${o.id}" data-order="${o.id}" tabindex="${cur ? 0 : -1}" aria-selected="${cur}">
     <span class="ot-mono" style="color:var(--text-faint);text-align:right;">${num}</span>
     <input type="checkbox" aria-label="Вибрати замовлення" ${sel ? 'checked' : ''} onchange="ordToggleSel(${o.id}, this.checked)" style="width:auto;accent-color:var(--saffron);margin:0;">
-    <span style="min-width:0;display:flex;flex-direction:column;gap:2px;"><span style="display:flex;align-items:center;gap:6px;min-width:0;">${o.urgent ? '<span class="ot-urg" title="Термінове замовлення">🔥 Термінове</span>' : ''}<span class="ot-name" title="${escapeAttr(o.customer || '')}">${escapeAttr(o.customer || 'Без імені')}</span></span><span class="ot-sub" title="${escapeAttr(sub)}">${escapeAttr(sub)}</span></span>
+    <span style="min-width:0;display:flex;flex-direction:column;gap:2px;"><span style="display:flex;align-items:center;gap:6px;min-width:0;">${o.urgent ? '<span class="ot-urg" title="Термінове замовлення">🔥 Термінове</span>' : ''}${deferInfo(o) ? '<span class="ot-urg" style="background:#e0a030;color:#241500;" title="' + escapeAttr(deferInfo(o).label) + '">' + escapeAttr(deferInfo(o).short) + '</span>' : ''}<span class="ot-name" title="${escapeAttr(o.customer || '')}">${escapeAttr(o.customer || 'Без імені')}</span></span><span class="ot-sub" title="${escapeAttr(sub)}">${escapeAttr(sub)}</span></span>
     <span style="color:var(--text-muted);">${escapeAttr(ordDateShort(o.date))}</span>
     <span>${carrierBadgeHtml(o)}</span>
     <span class="ot-dest" title="${escapeAttr(deliverySummaryText(o))}">${escapeAttr(ordDestShort(o))}</span>
@@ -18355,6 +18383,7 @@ function orderCollapsedHtml(o, num){
           ${o.labelPrinted ? `<span class="status-badge" style="background:#2bb3a3;color:#04201c;" title="Наклейку роздруковано${o.labelPrintedAt ? ' ' + escapeAttr(o.labelPrintedAt) : ''}${o.labelPrintedBy ? ' (' + escapeAttr(o.labelPrintedBy) + ')' : ''}">🖨 Роздр.${o.labelPrintedAt ? ' ' + escapeAttr(o.labelPrintedAt) : ''}</span>` : ''}
           ${shippedByPackerBadge(o)}
           ${o.urgent ? '<span class="status-badge" style="background:var(--danger);color:#fff;">🔥 Термінове</span>' : ''}
+          ${deferInfo(o) ? '<span class="status-badge" style="background:#e0a030;color:#241500;">' + escapeAttr(deferInfo(o).label) + '</span>' : ''}
           ${o.paid ? '<span class="status-badge" style="background:var(--cardamom);color:var(--cardamom-text);">✓ Оплачено</span>' : ''}
           ${o.shipped ? ((!o.delivered && !o.npReturned && isAtBranchAwaitingPickup(o)) ? `<span class="arrived-badge" title="Посилка вже на відділенні — чекає клієнта${o.atBranchSince ? ' (з ' + o.atBranchSince + ')' : ''}">📍 На місці${o.atBranchSince && daysBetween(o.atBranchSince, todayStr()) > 0 ? ' · ' + daysBetween(o.atBranchSince, todayStr()) + ' дн.' : ''}</span>` : '<span class="status-badge" style="background:var(--saffron);color:var(--saffron-text);">✓ Відправлено</span>') : ''}
           ${o.delivered ? '<span class="status-badge" style="background:var(--saffron);color:var(--saffron-text);">✓ Доставлено</span>' : ''}
@@ -18548,6 +18577,7 @@ function orderExpandedHtml(o, num){
       </div>
 
       ${urgentToggleHtml(o)}
+      ${deferControlHtml(o)}
       <textarea class="order-notes" rows="2" placeholder="Примітки" oninput="updateOrderField(${o.id},'notes',this.value)">${escapeAttr(o.notes||'')}</textarea>
 
       <div class="delivery-grid" style="margin-top:10px;">
