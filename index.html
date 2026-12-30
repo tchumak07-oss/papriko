@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.265 · 30.12.2026 18:29</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.266 · 30.12.2026 19:05</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3127,7 +3127,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86265; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86266; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -22798,7 +22798,7 @@ function printOrderLabels(ids){
   doc.close();
   setTimeout(() => {
     // підганяємо шрифт під наліпку: зменшуємо, поки вміст не влізе у 94 мм
-    doc.querySelectorAll('.pg').forEach(pg => { const f = pg.querySelector('.fit'); let mm = 4; while(f.scrollHeight > pg.clientHeight - 2 && mm > 2.2){ mm -= 0.15; f.style.fontSize = mm + 'mm'; } });
+    doc.querySelectorAll('.pg').forEach(pg => { const f = pg.querySelector('.fit'); const cs = frame.contentWindow.getComputedStyle(pg), pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom); let mm = 4; while(f.scrollHeight > pg.clientHeight - pad - 2 && mm > 2.2){ mm -= 0.15; f.style.fontSize = mm + 'mm'; } });
     frame.contentWindow.focus(); frame.contentWindow.print(); setTimeout(() => frame.remove(), 3000);
   }, 300);
 }
