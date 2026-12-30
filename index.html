@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.271 · 30.12.2026 20:53</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.272 · 30.12.2026 21:18</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3127,7 +3127,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86271; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86272; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8930,6 +8930,7 @@ async function pollTelegramUpdates(){
     for(const [mg, pa] of tgPendingAlbums){ if(Date.now() - pa.t >= 9000){ tgPendingAlbums.delete(mg); photoGroups.set(mg, pa.msgs.sort((a, b) => a.message_id - b.message_id)); } }
     for(const msgs of photoGroups.values()) await handleTelegramOrderScreens(msgs);
     try{ await pollAgentQueue(); }catch(e){ console.warn('agentQueue', e.message); }
+    try{ await pollCrmQueue(); }catch(e){ console.warn('crmQueue', e.message); }
   }catch(err){
     console.warn('Telegram polling error:', err.message);
     tgPollInfo.err = err.message;
@@ -9272,6 +9273,118 @@ async function tgCreateOrderFromEx(ex, opt){
 // Активна вкладка забирає їх тут (разом з опитуванням Telegram), створює замовлення і прибирає з черги.
 // v0.86.250 (Тарас): ТТН для замовлень бота створюємо одразу, як і для скринів — якщо все зійшлося
 // (місто/відділення, ПІБ, вага, не передоплата). Не робимо, якщо клієнт просить позицію, якої немає на сайті.
+// ===== v0.86.272: ЧЕРГА ЗМІН ВІД СЕРВЕРА (spice-app/crmQueue) =====
+// Сервер (Claude, нічний обмін із сайтом) не пише в data2 напряму — інакше відкрита вкладка перезапише.
+// Він кладе операції в crmQueue.ops.<ключ> = {t, op: JSON}; активна вкладка забирає їх, застосовує і зберігає.
+let crmQueueAt = 0;
+async function pollCrmQueue(){
+  if(!fbDb || typeof firebase === 'undefined' || sessionLocked) return;
+  if(Date.now() - crmQueueAt < 25000) return;
+  crmQueueAt = Date.now();
+  const ref = fbDb.collection('spice-app').doc('crmQueue');
+  const snap = await ref.get({source:'server'});
+  const q = (snap.exists && snap.data() && snap.data().ops) || {};
+  const keys = Object.keys(q).sort();
+  if(!keys.length) return;
+  const refs = {}, siteDone = [], results = [];
+  for(const key of keys){
+    if(!(await tgClaim('q' + key))){ continue; }
+    let op = null; try{ op = JSON.parse(q[key].op || ''); }catch(e){}
+    let msg;
+    try{ msg = op ? crmApplyOp(op, refs, siteDone) : '⚠️ пошкоджена операція'; }catch(err){ msg = '⚠️ ' + err.message; }
+    results.push({t: new Date().toISOString(), key, type: op ? op.type : '?', msg: String(msg || '')});
+    await ref.update({['ops.' + key]: firebase.firestore.FieldValue.delete()});
+  }
+  if(!results.length) return;
+  appSettings.crmOpsLog = (appSettings.crmOpsLog || []).concat(results).slice(-150);
+  try{ renderKits(); renderCatalog(); renderOrders(); renderOrdersSummary(); }catch(e){}
+  scheduleSave();
+  if(siteDone.length){
+    const created = siteDone.filter(x => x.created), linked = siteDone.filter(x => !x.created);
+    const lines = ['🆕 <b>Нові товари з сайту → CRM</b>'];
+    created.forEach(x => lines.push('• ' + escapeHtml(x.name) + ' — ' + escapeHtml(String(x.price)) + ' грн, створив <b>' + escapeHtml(x.sku) + '</b>' + (x.need ? '\n   ⚠️ ' + escapeHtml(x.need) : '')));
+    if(linked.length) lines.push((created.length ? '\n' : '') + '🔗 Прив\'язав до наявних наборів CRM: ' + linked.length + (linked.length <= 6 ? ' (' + linked.map(x => escapeHtml(x.name) + ' → ' + escapeHtml(x.kitName)).join('; ') + ')' : ''));
+    if(created.some(x => x.need)) lines.push('Склад (грами) допишіть у CRM → Склад → Набори або напишіть Claude.');
+    try{ await tgReply(0, lines.join('\n')); }catch(e){}
+  }
+}
+function crmComps(list, refs){
+  return (list || []).map(c => {
+    const rt = c.refType === 'kit' ? 'kit' : 'catalog';
+    let id = c.catalogRef ? refs[c.catalogRef] : c.catalogId;
+    id = Number(id);
+    if(rt === 'kit' ? !kitById(id) : !catalogItem(id)) throw new Error('немає позиції ' + (c.catalogRef || c.catalogId) + ' для складу');
+    return {refType: rt, catalogId: id, amount: Number(c.amount) || 0};
+  });
+}
+const CRM_KIT_FIELDS = ['name','price','weight','sku','tareId','costManual','archived','type'];
+const CRM_CAT_FIELDS = ['name','cost','unit','category','price','archived'];
+function crmApplyOp(op, refs, siteDone){
+  const pick = (src, allowed) => { const o = {}; Object.keys(src || {}).forEach(k => { if(allowed.includes(k)) o[k] = src[k]; }); return o; };
+  switch(op.type){
+    case 'catalog_add': {
+      const it = Object.assign({cost:0, price:0, category:'Спеція', unit:'кг'}, pick(op.item, CRM_CAT_FIELDS));
+      if(!String(it.name || '').trim()) throw new Error('немає назви');
+      const ex = catalog.find(c => !c.archived && String(c.name).trim().toLowerCase() === String(it.name).trim().toLowerCase());
+      if(ex){ if(op.ref) refs[op.ref] = ex.id; return 'позиція «' + ex.name + '» вже є (#' + ex.id + ')'; }
+      it.id = nextCatalogId++; catalog.push(it); if(op.ref) refs[op.ref] = it.id;
+      return 'довідник: додано «' + it.name + '» #' + it.id;
+    }
+    case 'catalog_update': {
+      const c = catalogItem(Number(op.id)); if(!c) throw new Error('немає позиції довідника #' + op.id);
+      Object.assign(c, pick(op.set, CRM_CAT_FIELDS)); return 'довідник: змінено «' + c.name + '»';
+    }
+    case 'kit_add': {
+      const k = Object.assign({type:'Набір', composition:[], weight:0, logistics:0, marketing:0, price:0, qty:0, collapsed:true}, pick(op.kit, CRM_KIT_FIELDS));
+      if(!String(k.name || '').trim()) throw new Error('немає назви набору');
+      k.components = crmComps(op.kit.components, refs);
+      k.id = nextKitId++; if(!k.sku || kits.some(x => x.sku === k.sku)) k.sku = nextSku();
+      kits.push(k); if(op.ref) refs[op.ref] = k.id;
+      if(op.siteKey){ if(!appSettings.siteKitMap) appSettings.siteKitMap = {}; appSettings.siteKitMap[op.siteKey] = k.id; }
+      return 'набір: створено ' + k.sku + ' «' + k.name + '»';
+    }
+    case 'kit_update': {
+      const k = kitById(Number(op.kitId)); if(!k) throw new Error('немає набору #' + op.kitId);
+      Object.assign(k, pick(op.set, CRM_KIT_FIELDS));
+      if(op.components) k.components = crmComps(op.components, refs);
+      if(op.addComponents) k.components = k.components.concat(crmComps(op.addComponents, refs));
+      return 'набір: змінено ' + (k.sku || '') + ' «' + k.name + '»';
+    }
+    case 'site_map': {
+      const k = kitById(Number(op.kitId)); if(!k && op.kitId !== 'skip') throw new Error('немає набору #' + op.kitId);
+      if(!appSettings.siteKitMap) appSettings.siteKitMap = {};
+      appSettings.siteKitMap[op.key] = k ? k.id : 'skip'; return 'сайт: ' + op.key + ' → ' + (k ? k.name : 'пропускати');
+    }
+    case 'order_update': {
+      const o = orderById(Number(op.orderId)); if(!o) throw new Error('немає замовлення №' + op.orderId);
+      if(op.replaceKit){ (o.items || []).forEach(it => { if(it.kitId === Number(op.replaceKit.from)) it.kitId = Number(op.replaceKit.to); }); }
+      if(op.set) Object.assign(o, pick(op.set, ['customer','phone','notes','specialRequest','shipAfter','urgent']));
+      return 'замовлення №' + o.id + ': змінено';
+    }
+    case 'site_product': {
+      const it = op.item || {}, key = op.key || siteItemKey(it);
+      const map = appSettings.siteKitMap || {};
+      if(map[key] != null) return 'сайт: ' + key + ' уже прив\'язано';
+      const found = findKitForSiteItem(it);
+      if(found && found !== 'skip'){
+        if(!appSettings.siteKitMap) appSettings.siteKitMap = {};
+        appSettings.siteKitMap[key] = found.id;
+        siteDone.push({created:false, name: siteItemTitle(it), kitName: found.name});
+        return 'сайт: «' + siteItemTitle(it) + '» → наявний «' + found.name + '»';
+      }
+      const pr = op.proposal || {};
+      const k = {type:'Набір', composition:[], weight: Number(pr.weight) || 0, logistics:0, marketing:0, price: Number(it.price) || 0, qty:0, collapsed:true,
+        name: pr.name || siteItemTitle(it).replace(/ · /g, ' '), components: crmComps(pr.components, refs)};
+      if(pr.tareId) k.tareId = pr.tareId;
+      k.id = nextKitId++; k.sku = nextSku(); kits.push(k);
+      if(!appSettings.siteKitMap) appSettings.siteKitMap = {};
+      appSettings.siteKitMap[key] = k.id;
+      siteDone.push({created:true, name: k.name, price: k.price, sku: k.sku, need: pr.need || ''});
+      return 'сайт: створено ' + k.sku + ' «' + k.name + '»';
+    }
+    default: throw new Error('невідомий тип ' + op.type);
+  }
+}
 async function pollAgentQueue(){
   if(!fbDb || typeof firebase === 'undefined') return;
   tgClaimCleanup();
