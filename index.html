@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.267 · 30.12.2026 19:17</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.268 · 30.12.2026 19:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3127,7 +3127,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86267; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86268; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -22488,13 +22488,21 @@ async function recognizeReceiptFiles(files){
   try{ return JSON.parse(text); }catch(e){ throw new Error('Не вдалося розпізнати структуру накладної'); }
 }
 // ex → у документ r. Повертає {added, unmatched:[назви], warns:[...]}
-function receiptApplyRecognized(r, ex){
+// назва постачальника без «ТОВ», «ФОП», лапок і розділових знаків — щоб «ТОВ «Браво-Карпати»» = «Браво Карпати ТОВ»
+function supplierKey(n){ return String(n || '').toLowerCase().replace(/(^|\s)(тов|фоп|пп|прат|ат|пат)(?=\s|$)/g, ' ').replace(/[^a-zа-яіїєґ0-9]/gi, ''); }
+function receiptApplyRecognized(r, ex, opt){
+  opt = opt || {};
   const res = {added:0, unmatched:[], warns:[]};
   const wasEmpty = !r.lines.length;
   const sup = String(ex.supplier || '').trim();
-  if(sup && !String(r.supplier || '').trim()){
-    const known = receiptKnownSuppliers().find(n => n.toLowerCase() === sup.toLowerCase());
-    receiptField(r.id, 'supplier', known || sup);
+  if(!String(r.supplier || '').trim()){
+    if(!sup) res.warns.push('Постачальника не визначив — вкажіть у чернетці');
+    else {
+      const known = receiptKnownSuppliers().find(n => n.toLowerCase() === sup.toLowerCase() || (supplierKey(n) && supplierKey(n) === supplierKey(sup)));
+      if(known) receiptField(r.id, 'supplier', known);
+      else if(opt.allowNewSupplier){ receiptField(r.id, 'supplier', sup); res.newSupplier = sup; }
+      else res.warns.push('Постачальника «' + sup + '» немає в довіднику — не створював. Впишіть у чернетці або надішліть фото з підписом «прихід, ' + sup + ', створити»');
+    }
   }
   const d = String(ex.date || '');
   if(wasEmpty && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= '2024-01-01' && d <= todayStr()) r.date = d;
@@ -22538,11 +22546,12 @@ async function handleTelegramReceiptPhotos(msgs, caption, replyTo){
   const id = nextReceiptId++;
   const r = {id, number: 'ПР-' + String(id).padStart(4,'0'), date: todayStr(), supplier:'', note:'фото з Telegram-групи' + (caption ? ' · 💬 ' + caption : ''), costMethod:'last', status:'draft', lines:[], postedAt:''};
   receipts.push(r);
-  const res = receiptApplyRecognized(r, ex);
+  const res = receiptApplyRecognized(r, ex, {allowNewSupplier: /(^|[^а-яіїєґ])(створ|нов(ий|ого|а)(?![а-яіїєґ]))/i.test(caption || '')});
   try{ renderReceipts(); }catch(e){}
   scheduleSave();
   const lines = ['📥 <b>Чернетка приходу ' + escapeHtml(r.number) + '</b>' + (r.supplier ? ' · ' + escapeHtml(r.supplier) : '') + (ex.docNumber ? ' · № ' + escapeHtml(ex.docNumber) : '') + ' · ' + escapeHtml(r.date),
     'Рядків: ' + res.added + ', разом <b>' + fmtK(receiptSum(r)) + ' грн</b>'];
+  if(res.newSupplier) lines.push('🆕 Новий постачальник «' + escapeHtml(res.newSupplier) + '» — створив');
   if(res.unmatched.length) lines.push('❗ Не знайшов у довіднику: ' + res.unmatched.map(escapeHtml).join(', '));
   res.warns.forEach(w => lines.push('⚠️ ' + escapeHtml(w)));
   lines.push('Перевірте й проведіть: CRM → Склад → Прихід. Сам не проводжу.');
