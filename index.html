@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.273 · 30.12.2026 21:30</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.274 · 31.12.2026 01:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3127,7 +3127,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86273; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86274; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -9381,6 +9381,21 @@ function crmApplyOp(op, refs, siteDone){
       appSettings.siteKitMap[key] = k.id;
       siteDone.push({created:true, name: k.name, price: k.price, sku: k.sku, need: pr.need || ''});
       return 'сайт: створено ' + k.sku + ' «' + k.name + '»';
+    }
+    case 'reminder_add': {
+      const it = op.item || {};
+      if(!String(it.text || '').trim() || !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(String(it.at || ''))) throw new Error('нагадування: потрібні текст і час');
+      const id = String(it.id || ('r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)));
+      if(reminders.some(x => x.id === id)) return 'нагадування ' + id + ' уже є';
+      const r = {id, text: String(it.text), at: String(it.at), repeat: it.repeat || 'once', tg: it.tg !== false, created: Date.now()};
+      if(it.orderId && orderById(Number(it.orderId))) r.orderId = Number(it.orderId);
+      reminders.push(r); try{ renderRemList(); }catch(e){}
+      return 'нагадування: додано «' + r.text.slice(0, 40) + '» на ' + r.at;
+    }
+    case 'reminder_update': {
+      const r = reminders.find(x => x.id === String(op.id)); if(!r) throw new Error('немає нагадування ' + op.id);
+      Object.assign(r, pick(op.set || {}, ['text','at','repeat','tg','off'])); try{ renderRemList(); }catch(e){}
+      return 'нагадування: змінено ' + r.id;
     }
     default: throw new Error('невідомий тип ' + op.type);
   }
