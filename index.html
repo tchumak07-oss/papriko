@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.270 · 30.12.2026 20:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.271 · 30.12.2026 20:53</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3127,7 +3127,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86270; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86271; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -5205,9 +5205,11 @@ function calcKit(k){
   return {unitCost, totalCost, revenue, profit, margin};
 }
 
+// v0.86.271: наступний ВІЛЬНИЙ номер (раніше «кількість наборів + 1» — давало дублі SKU)
 function nextSku(){
-  const n = kits.length + 1;
-  return 'SKU-' + String(n).padStart(3,'0');
+  let max = 0;
+  kits.forEach(k => { const m = String(k.sku || '').match(/^SKU-(\d+)$/i); if(m) max = Math.max(max, parseInt(m[1], 10)); });
+  return 'SKU-' + String(Math.max(max + 1, kits.length + 1)).padStart(3,'0');
 }
 
 function addKit(){
