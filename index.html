@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.268 · 30.12.2026 19:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.269 · 30.12.2026 19:37</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3127,7 +3127,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86268; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86269; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -18359,7 +18359,7 @@ function ordMenu(id, btn){
   const items = [
     ['Редагувати', `editOrder(${id})`], ['Копіювати', `duplicateOrder(${id})`], ['✉ SMS клієнту', `customSmsOpen(${id})`], ['↩ Оформити повернення', `orderReturnOpen(${id})`],
     ...(((orderById(id) || {}).packPhotoN) ? [['📷 Фото ящика', `showPackPhotos(${id})`]] : []),
-    ['📊 Excel', `exportSingleOrderExcel(${id})`], ['🧾 Накладна', `orderDocChoose(${id})`], ['🏷 Наліпка-склад 100×100', `printOrderLabels([${id}])`], ['🧮 Рахунок', `waybillFromOrder(${id}, 'invoice')`],
+    ['📊 Excel', `exportSingleOrderExcel(${id})`], ['🧾 Накладна', `orderDocChoose(${id})`], ['🏷 Наліпка-склад 100×100', `printOrderLabels([${id}])`], ['💰 Заробіток', `orderProfitOpen(${id})`], ['🧮 Рахунок', `waybillFromOrder(${id}, 'invoice')`],
     ['Видалити', `removeOrder(${id})`, 'danger']
   ];
   const m = document.createElement('div');
@@ -18506,6 +18506,7 @@ function orderExpandedHtml(o, num){
           <button class="btn btn-sm" onclick="printTtnSticker(${o.id})" title="Надрукувати наклейку ТТН (НП 100×100; Укрпошта — PDF)">🖨 Наклейка ТТН</button>
           <button class="btn btn-sm" onclick="whyNotInPacker(${o.id})" title="Перевірити, чи це замовлення є на сервері й чому наборщик його показує або ховає">🔎 Чому не в наборщику</button>
           <button class="btn btn-sm" onclick="refreshOrderPrices(${o.id})" title="Підставити поточні ціни продажу з «Товарів» у всі позиції цього замовлення">🔄 Оновити ціни</button>
+          <button class="btn btn-sm" onclick="orderProfitOpen(${o.id})" title="Заробіток по цьому замовленню з розбивкою по SKU">💰 Заробіток</button>
           <button class="btn btn-sm" onclick="openRemModal(${o.id})" title="Нагадування, прив'язане до цього замовлення">⏰ Нагадати${remCountFor(o.id) ? ' (' + remCountFor(o.id) + ')' : ''}</button>
           <button class="btn btn-sm" onclick="orderToKitOpen(${o.id})" title="Створити в «Товарах» новий набір з усіх позицій цього замовлення">📦 Зробити набір</button>
           <button class="btn-ghost" onclick="removeOrder(${o.id})" aria-label="Видалити замовлення">×</button>
@@ -22778,6 +22779,79 @@ function waybillDocFromOrder(o){
 }
 // v0.86.262: наліпка 100×100 на принтер ТТН — ПІБ, телефон, що замовлено, примітки (заміни). Кожне замовлення — своя наліпка.
 // Шрифт сам зменшується, якщо текст не влазить (довгий склад чи примітки).
+// v0.86.269: заробіток по одному замовленню з розбивкою по SKU (знижка розкладається на рядки пропорційно сумі)
+function kitCostGaps(kitId){
+  const k = kitById(kitId); if(!k) return {state:'none', names:[]};
+  if(Number(k.costManual) > 0) return {state:'ok', names:[]};
+  const flat = flattenKitComponents(kitId, 1);
+  const ids = Object.keys(flat);
+  if(!ids.length) return {state:'none', names:[]};
+  const zero = ids.map(id => catalogItem(parseInt(id, 10))).filter(c => !c || !(Number(c.cost) > 0)).map(c => c ? c.name : '(видалена позиція)');
+  if(zero.length === ids.length) return {state:'none', names: zero};
+  // лише упаковка (банка, наклейка) без самої спеції — собівартість і заробіток неправдиві
+  const hasIng = ids.some(id => { const c = catalogItem(parseInt(id, 10)); return c && c.category !== 'Упаковка' && c.category !== 'Інше'; });
+  if(!hasIng) return {state:'pack', names:[]};
+  return zero.length ? {state:'part', names: zero} : {state:'ok', names:[]};
+}
+function orderProfitData(o){
+  const c = calcOrder(o), k = c.subtotal > 0 ? c.total / c.subtotal : 1;
+  const rows = (o.items || []).map(it => {
+    const kit = kitById(it.kitId), qty = Number(it.qty) || 0, price = Number(it.price) || 0;
+    const revenue = qty * price * k, unitCost = kitUnitCost(it.kitId, new Set()), cost = unitCost * qty;
+    return {kit, sku: kit ? (kit.sku || '') : '', name: kit ? kit.name : '(товар видалено)', qty, price, revenue, unitCost, cost,
+      profit: revenue - cost, margin: revenue > 0 ? (revenue - cost) / revenue * 100 : 0, gaps: kitCostGaps(it.kitId)};
+  });
+  const revenue = rows.reduce((a, r) => a + r.revenue, 0), cost = rows.reduce((a, r) => a + r.cost, 0);
+  return {rows, revenue, cost, profit: revenue - cost, margin: revenue > 0 ? (revenue - cost) / revenue * 100 : 0, discount: c.discount};
+}
+function orderProfitOpen(id){
+  const o = orderById(id); if(!o) return;
+  if(!(o.items || []).length){ alert('У замовленні немає позицій.'); return; }
+  const d = orderProfitData(o);
+  const old = document.getElementById('orderProfitModal'); if(old) old.remove();
+  const gapTxt = r => r.gaps.state === 'pack' ? '<div class="hint" style="color:var(--danger);">⚠️ у складі лише упаковка, без самої спеції — заробіток завищено</div>' : r.gaps.state === 'none' ? '<div class="hint" style="color:var(--danger);">⚠️ собівартість не заповнена — заробіток завищено</div>'
+    : r.gaps.state === 'part' ? '<div class="hint" style="color:var(--saffron);">⚠️ без собівартості: ' + escapeHtml(r.gaps.names.slice(0, 4).join(', ')) + (r.gaps.names.length > 4 ? '…' : '') + '</div>' : '';
+  const cell = 'text-align:right;font-family:\'JetBrains Mono\',monospace;padding:5px 6px;white-space:nowrap;';
+  const col = v => v >= 0 ? 'var(--cardamom)' : 'var(--danger)';
+  const rows = d.rows.map(r => '<tr style="border-top:1px solid var(--border);"><td style="padding:5px 6px;">' + (r.sku ? '<span class="hint">' + escapeHtml(r.sku) + '</span> ' : '') + escapeHtml(r.name) + gapTxt(r) + '</td>' +
+    '<td style="' + cell + '">' + r.qty + '</td><td style="' + cell + '">' + fmtK(r.revenue) + '</td><td style="' + cell + '">' + fmtK(r.cost) + '</td>' +
+    '<td style="' + cell + 'color:' + col(r.profit) + ';font-weight:600;">' + fmtK(r.profit) + '</td><td style="' + cell + '">' + fmt1(r.margin) + '%</td></tr>').join('');
+  const nGap = d.rows.filter(r => r.gaps.state !== 'ok').length;
+  const m = document.createElement('div');
+  m.id = 'orderProfitModal';
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:200;display:flex;align-items:center;justify-content:center;padding:16px;';
+  m.onclick = e => { if(e.target === m) m.remove(); };
+  m.innerHTML = '<div class="catalog-panel" style="max-width:820px;width:100%;max-height:90vh;overflow:auto;padding:18px 20px;">' +
+    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;"><div style="font-family:\'Fraunces\',serif;font-size:19px;flex:1;">💰 Заробіток · №' + o.id + ' ' + escapeHtml(o.customer || 'Без імені') + '</div>' +
+    '<button class="btn-ghost" aria-label="Закрити" onclick="document.getElementById(\'orderProfitModal\').remove()">×</button></div>' +
+    '<div class="hint" style="margin-bottom:10px;">' + escapeHtml(o.date || '') + (d.discount > 0 ? ' · знижка ' + fmtK(d.discount) + ' грн розкладена на рядки' : '') + ' · без вартості доставки й комісій банку</div>' +
+    '<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="text-align:left;color:var(--text-muted);">' +
+    '<th style="padding:5px 6px;">SKU / товар</th><th style="' + cell + '">К-сть</th><th style="' + cell + '">Виручка</th><th style="' + cell + '">Собівартість</th><th style="' + cell + '">Заробіток</th><th style="' + cell + '">Маржа</th></tr></thead>' +
+    '<tbody>' + rows + '</tbody><tfoot><tr style="border-top:2px solid var(--text);font-weight:700;"><td style="padding:7px 6px;">Разом</td><td></td>' +
+    '<td style="' + cell + '">' + fmtK(d.revenue) + '</td><td style="' + cell + '">' + fmtK(d.cost) + '</td><td style="' + cell + 'color:' + col(d.profit) + ';">' + fmtK(d.profit) + '</td><td style="' + cell + '">' + fmt1(d.margin) + '%</td></tr></tfoot></table>' +
+    (nGap ? '<div class="hint" style="margin-top:10px;color:var(--danger);">⚠️ ' + nGap + ' ' + (nGap % 10 === 1 && nGap % 100 !== 11 ? 'товар' : [2,3,4].includes(nGap % 10) && ![12,13,14].includes(nGap % 100) ? 'товари' : 'товарів') + ' без повної собівартості — реальний заробіток менший. Допишіть склад набору (Склад → Набори) або собівартість у довіднику.</div>' : '') +
+    '<div class="fb-row" style="margin-top:14px;gap:8px;"><button class="btn btn-sm" onclick="orderProfitExcel(' + o.id + ')">📊 Excel</button><button class="btn btn-sm" onclick="orderProfitPrint()">🖨 Друк</button></div></div>';
+  document.body.appendChild(m);
+}
+function orderProfitPrint(){
+  const m = document.getElementById('orderProfitModal'); if(!m) return;
+  const w = window.open('', '_blank'); if(!w) return;
+  const html = m.querySelector('.catalog-panel').innerHTML.replace(/<div class="fb-row"[\s\S]*$/, '').replace(/<button[^>]*>×<\/button>/, '');
+  w.document.write('<!doctype html><html lang="uk"><meta charset="utf-8"><title>Заробіток</title><style>body{font-family:Arial,sans-serif;padding:16px;font-size:13px}table{width:100%;border-collapse:collapse}td,th{padding:5px 6px}tr{border-top:1px solid #ccc}.hint{font-size:11px;color:#666}</style><body>' + html + '</body></html>');
+  w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+}
+function orderProfitExcel(id){
+  const o = orderById(id); if(!o) return;
+  const d = orderProfitData(o), r2 = n => Math.round(n * 100) / 100;
+  exportStyledExcel({
+    downloadName: 'zarobitok_' + o.id + '.xlsx', sheetName: 'Заробіток',
+    preamble: [['Заробіток по замовленню №' + o.id], ['Клієнт:', o.customer || ''], ['Дата:', o.date || '']],
+    headers: [{header:'SKU', width:12}, {header:'Товар', width:40}, {header:'К-сть', width:8}, {header:'Виручка', width:12}, {header:'Собівартість', width:13}, {header:'Заробіток', width:12}, {header:'Маржа, %', width:10}, {header:'Примітка', width:30}],
+    rows: d.rows.map(r => [r.sku, r.name, r.qty, r2(r.revenue), r2(r.cost), r2(r.profit), Math.round(r.margin * 10) / 10,
+      r.gaps.state === 'pack' ? 'у складі лише упаковка, без спеції' : r.gaps.state === 'none' ? 'собівартість не заповнена' : r.gaps.state === 'part' ? 'без собівартості: ' + r.gaps.names.join(', ') : '']),
+    footer: ['', 'Разом', '', r2(d.revenue), r2(d.cost), r2(d.profit), Math.round(d.margin * 10) / 10, '']
+  });
+}
 function printOrderLabels(ids){
   const list = (ids || []).map(id => orderById(id)).filter(o => o && (o.items || []).length);
   if(!list.length){ alert('Немає замовлень з позиціями для друку.'); return; }
