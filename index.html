@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.261 · 30.12.2026 10:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.262 · 30.12.2026 11:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -1309,6 +1309,7 @@
       <input type="date" id="bulkDateInput" style="width:auto;">
       <button class="btn btn-sm" type="button" onclick="bulkSetOrdersDate()">Змінити дату</button>
       <button class="btn btn-sm" type="button" onclick="bulkSendSms()" title="Надіслати SMS за шаблоном (з ТТН і сумою) клієнтам виділених замовлень">✉ SMS</button>
+      <button class="btn btn-sm" type="button" onclick="printOrderLabels([...selectedOrderIds])" title="Наліпки 100×100 на принтер ТТН: ПІБ, телефон, що замовлено, примітки — по одній на замовлення">🏷 Наліпки-склад</button>
       <button class="btn btn-sm" type="button" onclick="bulkArchiveOrders()">В архів</button>
       <button class="btn btn-sm" type="button" onclick="bulkMergeOrders()" title="Створити нове замовлення (без ТТН) з товарами позначених; старі не змінюються">Об'єднати в одне</button>
       <button class="btn btn-sm" type="button" style="color:var(--danger);" onclick="bulkDeleteOrders()">Видалити</button>
@@ -3126,7 +3127,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86261; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86262; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -18341,7 +18342,7 @@ function ordMenu(id, btn){
   const items = [
     ['Редагувати', `editOrder(${id})`], ['Копіювати', `duplicateOrder(${id})`], ['✉ SMS клієнту', `customSmsOpen(${id})`], ['↩ Оформити повернення', `orderReturnOpen(${id})`],
     ...(((orderById(id) || {}).packPhotoN) ? [['📷 Фото ящика', `showPackPhotos(${id})`]] : []),
-    ['📊 Excel', `exportSingleOrderExcel(${id})`], ['🧾 Накладна', `orderDocChoose(${id})`], ['🧮 Рахунок', `waybillFromOrder(${id}, 'invoice')`],
+    ['📊 Excel', `exportSingleOrderExcel(${id})`], ['🧾 Накладна', `orderDocChoose(${id})`], ['🏷 Наліпка-склад 100×100', `printOrderLabels([${id}])`], ['🧮 Рахунок', `waybillFromOrder(${id}, 'invoice')`],
     ['Видалити', `removeOrder(${id})`, 'danger']
   ];
   const m = document.createElement('div');
@@ -22643,6 +22644,42 @@ function waybillDocFromOrder(o){
   scheduleSave();
   return inv;
 }
+// v0.86.262: наліпка 100×100 на принтер ТТН — ПІБ, телефон, що замовлено, примітки (заміни). Кожне замовлення — своя наліпка.
+// Шрифт сам зменшується, якщо текст не влазить (довгий склад чи примітки).
+function printOrderLabels(ids){
+  const list = (ids || []).map(id => orderById(id)).filter(o => o && (o.items || []).length);
+  if(!list.length){ alert('Немає замовлень з позиціями для друку.'); return; }
+  const pages = list.map(o => {
+    const items = o.items.map(it => { const k = kitById(it.kitId); return '<li><span>' + escapeHtml(k ? k.name : '(товар)') + '</span><b>× ' + escapeHtml(String(it.qty)) + '</b></li>'; }).join('');
+    const ttn = o.ttnNumber || o.ukrTtnNumber || '';
+    const di = typeof deferInfo === 'function' ? deferInfo(o) : null;
+    return '<div class="pg"><div class="fit">' +
+      '<div class="top">№' + o.id + ' · ' + escapeHtml(String(o.date || '').split('-').reverse().join('.')) + (ttn ? ' · ТТН ' + escapeHtml(ttn) : '') + (o.urgent ? ' · 🔥 ТЕРМІНОВО' : '') + (di ? ' · ' + escapeHtml(di.label) : '') + '</div>' +
+      '<div class="name">' + escapeHtml(o.customer || 'Без імені') + '</div>' +
+      '<div class="ph">' + escapeHtml(o.phone || 'телефон не вказано') + '</div>' +
+      '<ul>' + items + '</ul>' +
+      (String(o.notes || '').trim() ? '<div class="nt"><b>Примітки:</b> ' + escapeHtml(String(o.notes).trim()) + '</div>' : '') +
+      '</div></div>';
+  }).join('');
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  document.body.appendChild(frame);
+  const doc = frame.contentWindow.document; doc.open();
+  doc.write('<!doctype html><html lang="uk"><head><meta charset="utf-8"><title>Наліпки замовлень</title><style>' +
+    '@page{size:100mm 100mm;margin:0}*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;color:#000}' +
+    '.pg{width:100mm;height:100mm;padding:3mm 4mm;overflow:hidden;page-break-after:always}.pg:last-child{page-break-after:auto}' +
+    '.fit{font-size:4mm;line-height:1.18}.top{font-size:.72em;border-bottom:.3mm solid #000;padding-bottom:.6mm;margin-bottom:1mm}' +
+    '.name{font-size:1.45em;font-weight:bold}.ph{font-size:1.2em;font-weight:bold;margin-bottom:1mm;border-bottom:.5mm solid #000;padding-bottom:1mm}' +
+    'ul{list-style:none}li{display:flex;justify-content:space-between;gap:2mm;border-bottom:.2mm dotted #000;padding:.4mm 0}li b{white-space:nowrap}' +
+    '.nt{margin-top:1.2mm;border:.4mm solid #000;padding:1mm 1.4mm;white-space:pre-wrap;font-size:.92em}' +
+    '</style></head><body>' + pages + '</body></html>');
+  doc.close();
+  setTimeout(() => {
+    // підганяємо шрифт під наліпку: зменшуємо, поки вміст не влізе у 94 мм
+    doc.querySelectorAll('.pg').forEach(pg => { const f = pg.querySelector('.fit'); let mm = 4; while(f.scrollHeight > pg.clientHeight - 2 && mm > 2.2){ mm -= 0.15; f.style.fontSize = mm + 'mm'; } });
+    frame.contentWindow.focus(); frame.contentWindow.print(); setTimeout(() => frame.remove(), 3000);
+  }, 300);
+}
 function orderDocChoose(id){
   const o = orderById(id); if(!o) return;
   if(!o.items || !o.items.length){ alert('У замовленні немає позицій.'); return; }
@@ -22670,6 +22707,7 @@ function orderDocChoose(id){
     <div style="display:flex;flex-direction:column;gap:8px;">
       <button class="btn btn-primary" id="orderDocXlsx">📊 Завантажити в Excel</button>
       <button class="btn" id="orderDocPdf">🖨 PDF (друк)</button>
+      <button class="btn" type="button" onclick="document.getElementById('orderDocModal').remove();printOrderLabels([${o.id}])" title="Наліпка на принтер ТТН: ПІБ, телефон, що замовлено, примітки">🏷 Наліпка 100×100 (склад і примітки)</button>
       <button class="btn btn-sm" id="orderDocForm" title="Відкрити в розділі «Накладні», щоб змінити позиції чи реквізити вручну">✏ Відкрити у формі (редагувати)</button>
       <button class="btn-ghost" id="orderDocCancel">Скасувати</button>
     </div></div>`;
