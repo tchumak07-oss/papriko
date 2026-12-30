@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.263 · 30.12.2026 17:52</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.264 · 30.12.2026 18:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -1383,7 +1383,7 @@
 
   <div id="wh-view-receipts" class="wh-view" style="display:none;">
     <div id="receiptsBody"></div>
-    <input type="file" id="receiptPhotoInput" accept="image/*" multiple style="display:none" onchange="receiptRecognize(this.files)">
+    <input type="file" id="receiptPhotoInput" accept="image/*,application/pdf" multiple style="display:none" onchange="receiptRecognize(this.files)">
   </div>
 
   <div id="wh-view-movements" class="wh-view" style="display:none;">
@@ -3127,7 +3127,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86263; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86264; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -9007,13 +9007,16 @@ function tgScreenSystemPrompt(){
 // тому розпізнає наш сервер: кладемо завдання в базу (spice-app/tgjob-…), сервер (~/papriko-agent/tgworker.py)
 // завантажує фото, питає Claude і записує результат у той самий документ; ми чекаємо його й створюємо замовлення тут.
 async function extractOrderViaServer(msgs, caption){
+  const text = (msgs.length > 1 ? 'Скріни однієї переписки з одним клієнтом. ' : '') + 'Витягни дані замовлення.' + (caption ? '\nПідпис до скріна від нашого працівника: ' + caption : '');
+  return runServerJob(msgs, text, {model:'claude-sonnet-4-6', max_tokens: 2000,
+      system:[{type:'text', text: tgScreenSystemPrompt(), cache_control:{type:'ephemeral'}}],
+      output_config:{format:{type:'json_schema', schema: TG_SCREEN_SCHEMA}}});
+}
+// v0.86.264: спільне — завдання серверу розпізнавання (фото з Telegram + інструкція), чекаємо результат
+async function runServerJob(msgs, text, request){
   if(!fbDb) throw new Error('немає зв\'язку з базою');
   const ref = fbDb.collection('spice-app').doc('tgjob-' + String(tgChatId).replace(/\D/g, '') + '_' + msgs[0].message_id);
-  const text = (msgs.length > 1 ? 'Скріни однієї переписки з одним клієнтом. ' : '') + 'Витягни дані замовлення.' + (caption ? '\nПідпис до скріна від нашого працівника: ' + caption : '');
-  await ref.set({tgjobState:'new', created: new Date().toISOString(), fileIds: msgs.map(m => m.photo[m.photo.length - 1].file_id), text,
-    request: JSON.stringify({model:'claude-sonnet-4-6', max_tokens: 2000,
-      system:[{type:'text', text: tgScreenSystemPrompt(), cache_control:{type:'ephemeral'}}],
-      output_config:{format:{type:'json_schema', schema: TG_SCREEN_SCHEMA}}})});
+  await ref.set({tgjobState:'new', created: new Date().toISOString(), fileIds: msgs.map(m => m.photo[m.photo.length - 1].file_id), text, request: JSON.stringify(request)});
   try{
     const d = await new Promise((resolve, reject) => {
       // v0.86.239: крім сигналу від бази ще й самі перевіряємо кожні 10 с — сигнал губиться, коли зникав інтернет
@@ -9081,6 +9084,7 @@ async function handleTelegramOrderScreens(msgs){
   if(!(await tgClaim('s' + String(tgChatId).replace(/\D/g, '') + '_' + replyTo))) return;
   try{
     const caption = msgs.map(m => m.caption || '').filter(Boolean).join('\n');
+    if(tgCaptionIsReceipt(caption)){ await handleTelegramReceiptPhotos(msgs, caption, replyTo); return; }
     const ex = await extractOrderViaServer(msgs, caption);
     if(!ex.isOrder){
       await tgReply(replyTo, '🤔 Не бачу на скріні даних для відправки (ПІБ, телефон, місто). Якщо це замовлення — створіть його вручну.');
@@ -22320,7 +22324,7 @@ function renderReceipts(){
   const r = receiptEditId ? receiptById(receiptEditId) : null;
   if(!r){
     el.innerHTML = `
-      <div class="fb-row" style="margin-bottom:12px;gap:8px;"><button class="btn btn-primary btn-sm" onclick="receiptNew()">+ Новий прихідний документ</button><button class="btn btn-sm" onclick="showReconcile()">📑 Акт звірки з постачальником</button></div>
+      <div class="fb-row" style="margin-bottom:12px;gap:8px;"><button class="btn btn-primary btn-sm" onclick="receiptNew()">+ Новий прихідний документ</button><button class="btn btn-sm" onclick="receiptNewFromPhoto()" title="Новий прихід, заповнений з фото накладної. Або надішліть фото в Telegram-групу з підписом «прихід»">📷 Прихід з фото</button><button class="btn btn-sm" onclick="showReconcile()">📑 Акт звірки з постачальником</button></div>
       <div class="catalog-panel"><div style="padding:8px 12px;overflow-x:auto;">
         <table style="width:100%;border-collapse:collapse;font-size:13px;" id="rcTable"><thead>
           <tr id="rcHead" style="text-align:left;color:var(--text-muted);"></tr>
@@ -22403,28 +22407,17 @@ async function receiptRecognize(fileList){
   const r = receiptById(receiptEditId); const files = Array.from(fileList || []);
   const inp = document.getElementById('receiptPhotoInput');
   if(!r || r.status === 'posted' || !files.length){ if(inp) inp.value=''; return; }
-  const st = document.getElementById('rcStatus'); const setSt = t => { const e = document.getElementById('rcStatus'); if(e) e.textContent = t; };
-  setSt('Розпізнаю накладну…');
+  const setSt = t => { const e = document.getElementById('rcStatus'); if(e) e.textContent = t; };
+  const btn = document.getElementById('rcPhotoBtn'); if(btn) btn.disabled = true;
+  setSt('Розпізнаю накладну… (до хвилини)');
   try{
-    let added = 0, unmatched = 0;
-    for(const file of files){
-      const base64 = await fileToBase64(file);
-      const items = await recognizeReceiptPhoto(base64, file.type || 'image/jpeg');
-      items.forEach(it => {
-        if(!it || !it.name) return;
-        const c = receiptMatchCatalog(it.name);
-        let unit = String(it.unit||'').trim().toLowerCase();
-        unit = unit === 'гр' ? 'г' : unit;
-        const allowed = c ? receiptUnitsFor(c.unit) : ['г','кг','мл','л','шт'];
-        if(!allowed.includes(unit)) unit = c ? c.unit : 'шт';
-        r.lines.push({catalogId: c ? c.id : '', name: String(it.name).trim(), qty: String(Number(it.qty) || ''), unit, price: String(Number(it.price) || '')});
-        added++; if(!c) unmatched++;
-      });
-    }
+    const ex = await recognizeReceiptFiles(files);
+    if(!ex.isInvoice && !(ex.lines || []).length){ setSt('Не схоже на накладну — рядків не знайшов.'); return; }
+    const res = receiptApplyRecognized(r, ex);
     renderReceipts(); scheduleSave();
-    setSt(`Додано рядків: ${added}` + (unmatched ? `, не знайдено в довіднику: ${unmatched} — оберіть позицію вручну або натисніть «+ створити».` : '. Перевірте кількість, одиниці й ціни перед проведенням.'));
+    setSt(receiptResultText(res));
   }catch(err){ setSt('Помилка: ' + err.message); }
-  finally{ if(inp) inp.value = ''; }
+  finally{ if(inp) inp.value = ''; const b = document.getElementById('rcPhotoBtn'); if(b) b.disabled = false; }
 }
 function receiptMatchCatalog(name){
   const items = catalog.filter(c => !c.archived);
@@ -22436,6 +22429,121 @@ function receiptMatchCatalog(name){
   let best = null, bs = 0;
   items.forEach(c => { const B = ingPullKeys(c.name); if(!B.size) return; let n = 0; A.forEach(w => { if(B.has(w)) n++; }); const sc = n / Math.max(A.size, B.size); if(n && sc > bs){ bs = sc; best = c; } });
   return bs >= 0.67 ? best : null;
+}
+// v0.86.264: розпізнавання прихідної накладної — постачальник, дата, № і рядки, одразу зіставлені з довідником
+const RECEIPT_SCHEMA = {type:'object', additionalProperties:false, required:['isInvoice','supplier','docNumber','date','total','lines'], properties:{
+  isInvoice:{type:'boolean'}, supplier:{type:'string'}, docNumber:{type:'string'}, date:{type:'string', description:'YYYY-MM-DD або порожньо'},
+  total:{type:'number', description:'загальна сума накладної до сплати, 0 якщо не видно'},
+  lines:{type:'array', items:{type:'object', additionalProperties:false, required:['name','qty','unit','price','sum','catalogId'], properties:{
+    name:{type:'string'}, qty:{type:'number'}, unit:{type:'string', enum:['г','кг','мл','л','шт']}, price:{type:'number'}, sum:{type:'number'}, catalogId:{type:'integer'}}}}}};
+function receiptKnownSuppliers(){
+  const set = new Map();
+  [...(counterparties || []).map(c => c.name), ...(receipts || []).map(r => r.supplier)].forEach(n => { n = String(n || '').trim(); if(n && !set.has(n.toLowerCase())) set.set(n.toLowerCase(), n); });
+  return [...set.values()].slice(0, 150);
+}
+function receiptSystemPrompt(){
+  const cat = catalog.filter(c => !c.archived).map(c => c.id + ' | ' + c.name + ' | ' + c.unit + ' | ' + (c.category || '')).join('\n');
+  return 'Ти розпізнаєш фото прихідних накладних магазину спецій (постачальник продає нам товар). Сторінок може бути кілька — це одна накладна.\n' +
+    'isInvoice: false, якщо на фото не накладна, рахунок чи чек на закупівлю.\n' +
+    'supplier: назва постачальника (продавця, не покупця). Якщо це той самий постачальник, що й у списку відомих нижче, напиши назву ТОЧНО як у списку.\n' +
+    'docNumber: номер накладної як написаний; date: дата накладної у форматі YYYY-MM-DD.\n' +
+    'lines: кожен рядок товару по порядку. name — як у накладній. qty і unit — кількість і одиниця як у накладній (кг, г, л, мл, шт; «уп», «пач», «шт.» — це шт). ' +
+    'price — ціна за ОДНУ таку одиницю, фінальна до сплати (з ПДВ, якщо він є); sum — сума рядка. Якщо ціни не видно, але є сума і кількість — price = sum / qty. Нечитабельне — 0.\n' +
+    'catalogId — id позиції з нашого довідника нижче, яка є тим самим товаром (назви можуть відрізнятися: «Паприка солодка мелена 1кг» = «Паприка солодка»). ' +
+    'Якщо впевненої відповідності немає — 0. Не вигадуй рядків, яких немає на фото.\n\n' +
+    'Довідник (id | назва | облікова одиниця | категорія):\n' + cat + '\n\nВідомі постачальники:\n' + (receiptKnownSuppliers().join('\n') || '—');
+}
+function receiptRequest(){
+  return {model:'claude-sonnet-4-6', max_tokens: 6000,
+    system:[{type:'text', text: receiptSystemPrompt(), cache_control:{type:'ephemeral'}}],
+    output_config:{format:{type:'json_schema', schema: RECEIPT_SCHEMA}}};
+}
+// фото з телефона буває 4000px і 6 МБ — зменшуємо до 2200px, цього досить, щоб читати накладну
+async function receiptImageBlock(file){
+  if(file.type === 'application/pdf') return {type:'document', source:{type:'base64', media_type:'application/pdf', data: await fileToBase64(file)}};
+  try{
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+    return {type:'image', source:{type:'base64', media_type:'image/jpeg', data: cv.toDataURL('image/jpeg', 0.88).split(',')[1]}};
+  }catch(e){ return {type:'image', source:{type:'base64', media_type: file.type || 'image/jpeg', data: await fileToBase64(file)}}; }
+}
+async function recognizeReceiptFiles(files){
+  if(!anthropicApiKey) throw new Error('Не вказано API-ключ Anthropic (Налаштування доставки → «Ключ для розпізнавання»)');
+  const content = [];
+  for(const f of files) content.push(await receiptImageBlock(f));
+  content.push({type:'text', text: (files.length > 1 ? 'Це ' + files.length + ' сторінки однієї накладної. ' : '') + 'Розпізнай накладну.'});
+  const body = Object.assign(receiptRequest(), {messages:[{role:'user', content}]});
+  const response = await fetch('https://api.anthropic.com/v1/messages', {method:'POST',
+    headers:{'Content-Type':'application/json','x-api-key': anthropicApiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    body: JSON.stringify(body)});
+  const data = await response.json();
+  if(!response.ok) throw new Error(data?.error?.message || 'Помилка розпізнавання');
+  if(data.stop_reason === 'max_tokens') throw new Error('накладна завелика — розпізнайте її частинами (по сторінці)');
+  const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+  try{ return JSON.parse(text); }catch(e){ throw new Error('Не вдалося розпізнати структуру накладної'); }
+}
+// ex → у документ r. Повертає {added, unmatched:[назви], warns:[...]}
+function receiptApplyRecognized(r, ex){
+  const res = {added:0, unmatched:[], warns:[]};
+  const wasEmpty = !r.lines.length;
+  const sup = String(ex.supplier || '').trim();
+  if(sup && !String(r.supplier || '').trim()){
+    const known = receiptKnownSuppliers().find(n => n.toLowerCase() === sup.toLowerCase());
+    receiptField(r.id, 'supplier', known || sup);
+  }
+  const d = String(ex.date || '');
+  if(wasEmpty && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= '2024-01-01' && d <= todayStr()) r.date = d;
+  const num = String(ex.docNumber || '').trim();
+  if(num && !String(r.note || '').includes(num)) r.note = (r.note ? r.note + ' · ' : '') + 'накладна № ' + num;
+  (ex.lines || []).forEach(it => {
+    if(!it || !String(it.name || '').trim()) return;
+    let c = Number(it.catalogId) > 0 ? catalogItem(Number(it.catalogId)) : null;
+    if(c && c.archived) c = null;
+    if(!c) c = receiptMatchCatalog(it.name);
+    let unit = String(it.unit || '').trim().toLowerCase();
+    const qty = Number(it.qty) || 0, sum = Number(it.sum) || 0;
+    let price = Number(it.price) || 0;
+    if(!(price > 0) && sum > 0 && qty > 0) price = Math.round(sum / qty * 10000) / 10000;
+    const allowed = c ? receiptUnitsFor(c.unit) : ['г','кг','мл','л','шт'];
+    if(!allowed.includes(unit)){
+      if(c) res.warns.push('«' + it.name + '»: у накладній ' + (unit || '?') + ', у довіднику ' + c.unit + ' — перевірте кількість і ціну');
+      unit = c ? c.unit : 'шт';
+    }
+    r.lines.push({catalogId: c ? c.id : '', name: String(it.name).trim(), qty: qty ? String(qty) : '', unit, price: price ? String(price) : ''});
+    res.added++; if(!c) res.unmatched.push(String(it.name).trim());
+  });
+  const tot = Number(ex.total) || 0, mine = receiptSum(r);
+  if(tot > 0 && Math.abs(tot - mine) > 1) res.warns.push('сума в накладній ' + fmt(tot) + ' грн, а в рядках ' + fmt(mine) + ' грн — звірте');
+  return res;
+}
+function receiptResultText(res){
+  return 'Додано рядків: ' + res.added +
+    (res.unmatched.length ? '. Не знайдено в довіднику: ' + res.unmatched.join(', ') + ' — оберіть позицію або «створити».' : '. Перевірте й проведіть.') +
+    (res.warns.length ? ' ⚠️ ' + res.warns.join('; ') : '');
+}
+function receiptNewFromPhoto(){
+  receiptNew();
+  const inp = document.getElementById('receiptPhotoInput'); if(inp) inp.click();
+}
+// фото накладної в Telegram-групі з підписом «прихід» → чернетка приходу
+function tgCaptionIsReceipt(caption){ return /(^|[^а-яіїєґ])(прихід|приход|прихідна)(?![а-яіїєґ])/i.test(String(caption || '')); }
+async function handleTelegramReceiptPhotos(msgs, caption, replyTo){
+  const ex = await runServerJob(msgs, (msgs.length > 1 ? 'Це ' + msgs.length + ' сторінки однієї накладної. ' : '') + 'Розпізнай накладну.' + (caption ? '\nПідпис: ' + caption : ''), receiptRequest());
+  if(!ex.isInvoice){ await tgReply(replyTo, '🤔 Не схоже на накладну. Якщо це прихід — внесіть його в CRM вручну (Склад → Прихід).'); return; }
+  const id = nextReceiptId++;
+  const r = {id, number: 'ПР-' + String(id).padStart(4,'0'), date: todayStr(), supplier:'', note:'фото з Telegram-групи', costMethod:'last', status:'draft', lines:[], postedAt:''};
+  receipts.push(r);
+  const res = receiptApplyRecognized(r, ex);
+  try{ renderReceipts(); }catch(e){}
+  scheduleSave();
+  const lines = ['📥 <b>Чернетка приходу ' + escapeHtml(r.number) + '</b>' + (r.supplier ? ' · ' + escapeHtml(r.supplier) : '') + (ex.docNumber ? ' · № ' + escapeHtml(ex.docNumber) : '') + ' · ' + escapeHtml(r.date),
+    'Рядків: ' + res.added + ', разом <b>' + fmt(receiptSum(r)) + ' грн</b>'];
+  if(res.unmatched.length) lines.push('❗ Не знайшов у довіднику: ' + res.unmatched.map(escapeHtml).join(', '));
+  res.warns.forEach(w => lines.push('⚠️ ' + escapeHtml(w)));
+  lines.push('Перевірте й проведіть: CRM → Склад → Прихід. Сам не проводжу.');
+  await tgReply(replyTo, lines.join('\n'));
 }
 async function recognizeReceiptPhoto(base64, mediaType){
   if(!anthropicApiKey) throw new Error('Не вказано API-ключ Anthropic (Налаштування доставки → «Ключ для розпізнавання»)');
