@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.262 · 30.12.2026 11:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.263 · 30.12.2026 17:52</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3127,7 +3127,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86262; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86263; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -8784,16 +8784,23 @@ function tgCaptionPaid(caption){
   return /(^|[^а-яіїєґ])(оплачено|оплачений|оплачене|оплатили|оплатила|оплатив|сплачено)/i.test(caption) && !/(не|не\s+)оплач|не\s*сплач/i.test(caption);
 }
 // підпис прийшов уже після створення замовлення (друге фото альбому або підпис дописали до фото) — доповнюємо те саме замовлення
-async function tgApplyLateCaption(o, caption, replyTo){
+function tgCaptionWantsTtn(caption){ return /ттн|накладн/i.test(String(caption || '')); }
+async function tgApplyLateCaption(o, caption, replyTo, opt){
   caption = String(caption || '').trim(); if(!o || !caption) return;
+  opt = opt || {};
   const lines = [];
+  let wantTtn = !!opt.forceTtn || (!!opt.existing && tgCaptionPaid(caption));
   if(!String(o.notes || '').includes(caption)){ o.notes = (o.notes ? o.notes + '\n' : '') + '💬 ' + caption; lines.push('додав підпис у коментар'); }
   if(tgCaptionPaid(caption) && !o.paid){
     o.paid = true; o.paidVia = 'prepaid'; o.codAmount = ''; o.codReceivedAmount = calcOrder(o).total; o.codPaymentDate = todayStr();
-    o.notes = (o.notes ? o.notes + '\n' : '') + '💳 Оплачено (підпис надійшов окремо) — контроль оплати знято';
+    o.notes = (o.notes ? o.notes + '\n' : '') + (opt.existing ? '💳 Оплачено (підпис до скріна в групі) — контроль оплати знято' : '💳 Оплачено (підпис надійшов окремо) — контроль оплати знято');
     lines.push('💳 <b>позначив оплаченим</b>, контроль оплати знято');
+    wantTtn = true;
+  }
+  if(wantTtn){
     const isUp = o.deliveryMethod === 'Укрпошта';
-    if((o.deliveryMethod === 'Нова Пошта' || isUp) && !o.ttnNumber && !o.ukrTtnNumber){
+    if(o.ttnNumber || o.ukrTtnNumber) lines.push('📦 ТТН уже є: <b>' + escapeHtml(o.ttnNumber || o.ukrTtnNumber) + '</b>');
+    else if(o.deliveryMethod === 'Нова Пошта' || isUp){
       const why = o.tgHadProblems ? 'спершу перевірте замовлення' : (isUp ? tgUkrBlocker(o) : tgTtnBlocker(o));
       if(why) lines.push('ТТН не створював: ' + why);
       else {
@@ -8806,6 +8813,7 @@ async function tgApplyLateCaption(o, caption, replyTo){
   }
   if(!lines.length) return;
   try{ renderOrders(); renderOrdersSummary(); }catch(e){}
+  if(opt.existing) lines.unshift('знайшов наявне замовлення від ' + escapeHtml(o.date || '') + ', нове не створював');
   scheduleSave();
   await tgReply(replyTo, '✏️ Доповнив замовлення <b>' + escapeHtml(o.customer || '—') + '</b>:\n' + lines.join('\n'));
 }
@@ -9099,6 +9107,10 @@ async function tgCreateOrderFromEx(ex, opt){
       const dup = orders.find(o => !isArchived(o) && tgNormPhone(o.phone) === phone && Math.abs(today - Date.parse(o.date)) <= 3 * 86400000);
       if(dup){
         if(opt.msgIds && caption && dup.tgCreatedAt && Date.now() - dup.tgCreatedAt < 30 * 60000){ await tgApplyLateCaption(dup, caption, replyTo); scheduleSave(); return; }
+        // v0.86.263: скрін до вже наявного замовлення (напр. від Messenger-бота) з підписом «оплачено» / «ТТН» — доповнюємо його
+        if(opt.msgIds && caption && !dup.shipped && !dup.delivered && (tgCaptionPaid(caption) || tgCaptionWantsTtn(caption))){
+          await tgApplyLateCaption(dup, caption, replyTo, {forceTtn: tgCaptionWantsTtn(caption), existing: true}); scheduleSave(); return;
+        }
         await tgReply(replyTo, `⚠️ Замовлення на телефон ${escapeHtml(phone)} уже є: <b>${escapeHtml(dup.customer || '—')}</b> від ${escapeHtml(dup.date)}. Нове не створював — якщо це інше замовлення, створіть вручну.`);
         scheduleSave(); return;
       }
