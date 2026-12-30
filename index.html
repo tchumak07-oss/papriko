@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.264 · 30.12.2026 18:25</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.265 · 30.12.2026 18:29</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3127,7 +3127,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86264; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86265; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -22450,7 +22450,9 @@ function receiptSystemPrompt(){
     'lines: кожен рядок товару по порядку. name — як у накладній. qty і unit — кількість і одиниця як у накладній (кг, г, л, мл, шт; «уп», «пач», «шт.» — це шт). ' +
     'price — ціна за ОДНУ таку одиницю, фінальна до сплати (з ПДВ, якщо він є); sum — сума рядка. Якщо ціни не видно, але є сума і кількість — price = sum / qty. Нечитабельне — 0.\n' +
     'catalogId — id позиції з нашого довідника нижче, яка є тим самим товаром (назви можуть відрізнятися: «Паприка солодка мелена 1кг» = «Паприка солодка»). ' +
-    'Якщо впевненої відповідності немає — 0. Не вигадуй рядків, яких немає на фото.\n\n' +
+    'Якщо впевненої відповідності немає — 0. Не вигадуй рядків, яких немає на фото.\n' +
+    'ПІДПИС від нашого працівника (якщо є) — це коригування, і він ГОЛОВНІШИЙ за фото: якщо в підписі вказано постачальника, дату, номер, ' +
+    'ціну, кількість чи якою позицією довідника вважати рядок — бери з підпису, навіть якщо на фото інакше. Слово «прихід» у підписі — лише позначка, не дані.\n\n' +
     'Довідник (id | назва | облікова одиниця | категорія):\n' + cat + '\n\nВідомі постачальники:\n' + (receiptKnownSuppliers().join('\n') || '—');
 }
 function receiptRequest(){
@@ -22530,10 +22532,10 @@ function receiptNewFromPhoto(){
 // фото накладної в Telegram-групі з підписом «прихід» → чернетка приходу
 function tgCaptionIsReceipt(caption){ return /(^|[^а-яіїєґ])(прихід|приход|прихідна)(?![а-яіїєґ])/i.test(String(caption || '')); }
 async function handleTelegramReceiptPhotos(msgs, caption, replyTo){
-  const ex = await runServerJob(msgs, (msgs.length > 1 ? 'Це ' + msgs.length + ' сторінки однієї накладної. ' : '') + 'Розпізнай накладну.' + (caption ? '\nПідпис: ' + caption : ''), receiptRequest());
+  const ex = await runServerJob(msgs, (msgs.length > 1 ? 'Це ' + msgs.length + ' сторінки однієї накладної. ' : '') + 'Розпізнай накладну.' + (caption ? '\nПІДПИС від нашого працівника (коригування, головніше за фото): ' + caption : ''), receiptRequest());
   if(!ex.isInvoice){ await tgReply(replyTo, '🤔 Не схоже на накладну. Якщо це прихід — внесіть його в CRM вручну (Склад → Прихід).'); return; }
   const id = nextReceiptId++;
-  const r = {id, number: 'ПР-' + String(id).padStart(4,'0'), date: todayStr(), supplier:'', note:'фото з Telegram-групи', costMethod:'last', status:'draft', lines:[], postedAt:''};
+  const r = {id, number: 'ПР-' + String(id).padStart(4,'0'), date: todayStr(), supplier:'', note:'фото з Telegram-групи' + (caption ? ' · 💬 ' + caption : ''), costMethod:'last', status:'draft', lines:[], postedAt:''};
   receipts.push(r);
   const res = receiptApplyRecognized(r, ex);
   try{ renderReceipts(); }catch(e){}
