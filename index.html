@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.274 · 31.12.2026 01:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.275 · 31.12.2026 01:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3127,7 +3127,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86274; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86275; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -13006,7 +13006,20 @@ async function npAutoResolveFields(o){
     const cityName = norm(String(o.city||'').split(',')[0]);
     if(cityName.length < 2) return {ok:false, why:`${who}: не вказано місто`};
     const data = await npApiCall('Address', 'searchSettlements', {CityName: cityName, Limit: 50, Page: 1});
-    let c = ((data && data[0] && data[0].Addresses) || []).filter(a => norm(a.MainDescription) === cityName && Number(a.Warehouses) > 0);
+    const base = x => norm(x).replace(/\s*\(.*?\)/g, '').trim(); // v0.86.275: «Карпилівка (Рокитнівська громада)» = «Карпилівка»
+    let c = ((data && data[0] && data[0].Addresses) || []).filter(a => base(a.MainDescription) === base(cityName) && Number(a.Warehouses) > 0);
+    // v0.86.275: клієнт із цим телефоном уже є в базі з повною адресою — беремо його населений пункт
+    if(c.length > 1){
+      const pk = normPhoneKey(o.phone);
+      const cl = pk && clients.find(k => normPhoneKey(k.phone) === pk && base(String(k.city||'').split(',')[0]) === base(cityName) && String(k.city||'').includes(','));
+      if(cl){
+        const want = String(cl.city).toLowerCase().replace(/\s+/g, ' ').trim();
+        const same = c.filter(a => String(a.Present||'').toLowerCase().replace(/\s+/g, ' ').trim() === want);
+        const parts = want.split(',').slice(1).map(x => x.replace(/(р-н|район|обл\.?|область)/g, '').trim().slice(0, 5)).filter(Boolean);
+        const near = same.length ? same : c.filter(a => parts.every(x => String(a.Present||'').toLowerCase().includes(x)));
+        if(near.length === 1) c = near;
+      }
+    }
     const reg = String(o.region||'').toLowerCase().replace(/\s*(обл\.?|область).*$/, '').trim().slice(0, 5);
     if(reg && c.length > 1) c = c.filter(a => String(a.Area||'').toLowerCase().startsWith(reg));
     if(c.length > 1){ const towns = c.filter(a => /^м/.test(String(a.SettlementTypeCode||''))); if(towns.length === 1) c = towns; }
