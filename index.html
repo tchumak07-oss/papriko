@@ -516,7 +516,7 @@
       <div class="hdr-title">
         <p class="eyebrow">Товари · замовлення · доставка · фінанси</p>
         <h1>Адміністрування Папріко</h1>
-        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.275 · 31.12.2026 01:20</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
+        <span class="hint" style="font-family:'JetBrains Mono',monospace;color:var(--text-faint);">v0.86.276 · 02.01.2027 14:40</span> <button class="btn btn-sm" type="button" style="font-size:11px;padding:2px 8px;margin-left:8px;" onclick="showPresence()">📡 Пристрої</button>
       </div>
       <div id="quickOrderBar">
         <button class="btn btn-primary btn-sm" onclick="createOrderFromAnywhere()">+ Нове замовлення</button>
@@ -3127,7 +3127,7 @@ function applyRemoteAuxData(data){
   populateMovementItemSelect();
 }
 
-var APP_VER_NUM = 86275; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
+var APP_VER_NUM = 86276; // 0.86.86 → 86086; зростає з кожною версією: застарілі вкладки/пристрої не мають права перезаписувати базу
 var staleClient = false;
 /* ---------- страхувальна локальна копія свіжих замовлень ----------
    Якщо замовлення створили, а в базу воно так і не потрапило (збій запису, застаріла/заблокована вкладка,
@@ -9359,6 +9359,17 @@ function crmApplyOp(op, refs, siteDone){
       const o = orderById(Number(op.orderId)); if(!o) throw new Error('немає замовлення №' + op.orderId);
       if(op.replaceKit){ (o.items || []).forEach(it => { if(it.kitId === Number(op.replaceKit.from)) it.kitId = Number(op.replaceKit.to); }); }
       if(op.set) Object.assign(o, pick(op.set, ['customer','phone','notes','specialRequest','shipAfter','urgent']));
+      // v0.86.276: «вручено особисто» — прибрати накладну, позначити доставленим і в архів
+      if(op.handDelivered){
+        const upUuid = o.ukrShipmentUuid, npRef = o.ttnRef, npCode = String(o.npStatusCode || '');
+        if(upUuid) ukrApiCall('DELETE', `/shipments/${upUuid}`).catch(e => { o.notes = (o.notes || '') + '\n⚠️ Укрпошта: декларацію не видалено: ' + e.message; scheduleSave(); });
+        if(npRef && (npCode === '' || npCode === '1')) npApiCall('InternetDocument', 'delete', {DocumentRefs: [npRef]}).catch(e => { o.notes = (o.notes || '') + '\n⚠️ НП: накладну не видалено: ' + e.message; scheduleSave(); });
+        if(upUuid){ o.ukrTtnNumber = ''; o.ukrShipmentUuid = ''; o.ukrStatusText = ''; }
+        if(npRef && (npCode === '' || npCode === '1')){ o.ttnNumber = ''; o.ttnRef = ''; o.npStatusText = ''; o.npStatusCode = ''; }
+        o.shipped = true; o.delivered = true; o.deliveredDate = new Date().toISOString().slice(0, 10); o.manualArchive = true;
+        o.notes = (o.notes || '') + '\n🤝 Вручено особисто (' + new Date().toLocaleDateString('uk-UA') + ')';
+        return 'замовлення №' + o.id + ': вручено особисто, в архів';
+      }
       return 'замовлення №' + o.id + ': змінено';
     }
     case 'site_product': {
